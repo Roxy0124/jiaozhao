@@ -810,6 +810,13 @@ function syncAiBank(){
 
 let db = load();
 syncAiBank();
+applyCustomExps();
+function applyCustomExps(){
+  if(!db || !db.customExps) return;
+  Object.keys(db.customExps).forEach(id => {
+    if(QMAP[id] && db.customExps[id]) QMAP[id].e = db.customExps[id];
+  });
+}
 function load(){
   let raw = null;
   try{ raw = localStorage.getItem(LS_KEY); }catch(e){}
@@ -821,7 +828,8 @@ function load(){
     records: {},        // id -> {stage, due, wrong, right, last, seen, wrongAnswers:[]}
     notes: {},          // 题目id -> 我写的笔记
     reminder: {enabled: true, time: "10:00", lastShownDate: ""},
-    optExps: {},        // 题目id -> {options:{origIdx:str}, trap:str}
+    optExps: {},        // 题目id -> {source, core, options:{origIdx:str}, trap:str}
+    customExps: {},     // 题目id -> AI写入的核心解析文本
     session: null,      // 当前未做完的一组 {ids, idx, answers}
     day: todayStr(),
     doneToday: 0,       // 今日已答题数
@@ -1652,6 +1660,30 @@ function finishAnswer(origs){
   showFeedback(origs, ok);
 }
 
+const CONCEPT_NOTES = [
+  [/斯滕伯格|三元智力|亚理论/, "斯滕伯格三元智力理论包含三个亚理论：成分亚理论（分析能力）、经验亚理论（创造能力）、情境亚理论（实践能力）。"],
+  [/加德纳|多元智能|多元智力/, "加德纳多元智力理论提出人有语言、数理逻辑、空间、身体运动、音乐、人际、内省、自然观察等相对独立的智力。"],
+  [/流体智力|晶体智力|卡特尔/, "卡特尔将智力分为流体智力（先天生理决定，20岁左右达顶峰）和晶体智力（后天学习经验积累）。"],
+  [/皮亚杰|图式|同化|顺应/, "皮亚杰认知发展四阶段：感知运动→前运算（自我中心、不守恒）→具体运算（守恒、具体逻辑）→形式运算（抽象逻辑）。"],
+  [/维果茨基|最近发展区/, "维果茨基提出最近发展区（现有水平与潜在水平之间的差距），主张“教学应当走在发展的前面”。"],
+  [/埃里克森|勤奋感|自卑感/, "埃里克森理论中，小学阶段（6-12岁）核心任务是发展勤奋感、克服自卑感；中学阶段为自我同一性对角色混乱。"],
+  [/科尔伯格|前习俗|习俗水平|后习俗/, "科尔伯格道德发展三水平：前习俗（惩罚服从、相对功利）→习俗（好孩子、维护权威秩序）→后习俗（社会契约、普遍伦理）。"],
+  [/韦纳|归因/, "韦纳成败归因三维度：控制点、稳定性、可控性；唯有“努力程度”属内部、不稳定、可控因素。"],
+  [/赫尔巴特/, "赫尔巴特《普通教育学》标志教育学成为规范独立学科，以伦理学和心理学为基础，主张教师中心、教材中心、课堂中心。"],
+  [/杜威|思维五步|从做中学/, "杜威主张“教育即生活、教育即生长、从做中学”，提出儿童中心、经验中心、活动中心。"]
+];
+function matchConceptNote(q){
+  const hay = (q.q || "") + " " + ansText(q);
+  for(const [re, note] of CONCEPT_NOTES){
+    if(re.test(hay)) return note;
+  }
+  return "";
+}
+function isPlaceholderExp(e){
+  const s = (e || "").trim();
+  return !s || (/^正确答案是[「“].+[」”][。.]?\s*(考点[:：].*)?$/.test(s) && s.length < 48);
+}
+
 function coreOneSentence(e){
   const s = (e || "").trim()
     .replace(/^正确答案是[「“][^」”]+[」”][。.]\s*/g, "")
@@ -1708,7 +1740,12 @@ function renderOptExpHtml(q, order, saved){
     </div>`;
   }).join("");
   const trapHtml = saved.trap ? `<div class="ai-trap-box"><strong>易错点：</strong>${esc(saved.trap)}</div>` : "";
-  return `<div class="opt-core-sum"><strong>核心结论：</strong>${esc(coreSum)}</div><div class="opt-exp-list">${rows}</div>${trapHtml}`;
+  const isAi = saved.source === "ai";
+  const aiFooter = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--sub)">
+    <span>${isAi ? "已由 AI 分析并永久写入本题解析" : "当前为内置分项分析"}</span>
+    <button class="mini-btn" onclick="explainWithAI(true)">${isAi ? "AI 重新分析" : "用 AI 分析并写入解析"}</button>
+  </div>`;
+  return `<div class="opt-core-sum"><strong>核心结论：</strong>${esc(coreSum)}</div><div class="opt-exp-list">${rows}</div>${trapHtml}${aiFooter}`;
 }
 
 function buildLocalOptionBreakdown(q, order){
@@ -1756,11 +1793,12 @@ function showFeedback(k, ok){
     ? (matched ? coreOneSentence(matched) : `本题考点为「${tp || "综合"}」，正确答案为「${ansText(cur)}」。`)
     : coreOneSentence(cur.e);
   const cached = db.optExps && db.optExps[cur.i];
-  fb.innerHTML = `${verdict}<p class="exp">${esc(oneLine)}</p>` +
+  const isAiCached = !!(cached && cached.source === "ai");
+  fb.innerHTML = `${verdict}<p class="exp" id="fbCoreExp">${esc(oneLine)}</p>` +
     (tp ? `<p class="kp">考点：${tp}　｜　${typeName(cur)}${cur.s ? "　｜　" + cur.s : ""}</p>` : "") +
     `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button class="btn gold" style="font-size:13px;padding:5px 12px" id="localExpBtn" onclick="toggleLocalAnalysis()">分项分析</button>
-      ${hasAiApi() ? `<button class="btn ghost" style="font-size:13px;padding:5px 12px" id="aiTrapBtn" onclick="explainWithAI(true)">AI 分析</button>` : ""}
+      <button class="btn ghost" style="font-size:13px;padding:5px 12px" id="aiTrapBtn" onclick="explainWithAI(true)">${isAiCached ? "AI 重新分析" : "AI 分析"}</button>
       <span id="aiTimerTag" class="hint" style="display:none"></span>
       <button class="mini-btn" id="aiSkipBtn" style="display:none" onclick="skipAiAnalysis()">跳过，改用内置分析</button>
     </div>
@@ -2102,7 +2140,7 @@ function packPayload(){
     const x = db.history[d];
     h[d] = [x.answered||0, x.correct||0, x.groups||0];
   });
-  return {v:2, t:todayStr(), s:db.cfg.set, r, n:db.notes||{}, h, ab:db.aiBank||[], oe:db.optExps||{}};
+  return {v:2, t:todayStr(), s:db.cfg.set, r, n:db.notes||{}, h, ab:db.aiBank||[], oe:db.optExps||{}, ce:db.customExps||{}};
 }
 
 /* 合并规则：同题取练得多的、错题次数取大的、笔记取长的、当日取答得多的 */
@@ -2125,8 +2163,21 @@ function mergePayload(data, keepSession){
   if(data.oe && typeof data.oe === "object"){
     db.optExps = db.optExps || {};
     Object.keys(data.oe).forEach(id => {
-      if(!db.optExps[id]){ db.optExps[id] = data.oe[id]; changed = true; }
+      if(!db.optExps[id] || (data.oe[id] && data.oe[id].source === "ai" && db.optExps[id].source !== "ai")){
+        db.optExps[id] = data.oe[id];
+        changed = true;
+      }
     });
+  }
+  if(data.ce && typeof data.ce === "object"){
+    db.customExps = db.customExps || {};
+    Object.keys(data.ce).forEach(id => {
+      if(data.ce[id] && (!db.customExps[id] || (data.oe && data.oe[id] && data.oe[id].source === "ai"))){
+        db.customExps[id] = data.ce[id];
+        changed = true;
+      }
+    });
+    applyCustomExps();
   }
   Object.keys(data.n || {}).forEach(id => {
     const mine = db.notes[id] || "", theirs = data.n[id] || "";
@@ -2831,7 +2882,7 @@ async function explainWithAI(forceRefresh){
     return;
   }
   if(!hasAiApi()){
-    toggleLocalAnalysis();
+    uiToast("请先在「数据」→「AI 大模型接口」填入 API Key");
     return;
   }
   if(_aiAbort){ try{ _aiAbort.abort(); }catch(e){} }
@@ -2883,13 +2934,23 @@ async function explainWithAI(forceRefresh){
       if(parsed && Array.isArray(parsed.options) && parsed.options.length >= dispOrder.length){
         const mapped = {};
         dispOrder.forEach((orig, k) => { mapped[orig] = parsed.options[k]; });
-        db.optExps[cur.i] = { core: String(parsed.core || "").trim(), options: mapped, trap: String(parsed.trap || "").trim() };
+        const coreText = String(parsed.core || "").trim();
+        db.optExps[cur.i] = { source: "ai", core: coreText, options: mapped, trap: String(parsed.trap || "").trim() };
+        if(coreText){
+          db.customExps = db.customExps || {};
+          db.customExps[cur.i] = coreText;
+          cur.e = coreText;
+          if(QMAP[cur.i]) QMAP[cur.i].e = coreText;
+          const topExp = document.getElementById("fbCoreExp");
+          if(topExp) topExp.textContent = coreText;
+        }
         save();
         box.innerHTML = renderOptExpHtml(cur, dispOrder, db.optExps[cur.i]);
         box.style.display = "block";
         const lbtn = document.getElementById("localExpBtn");
         if(lbtn) lbtn.textContent = "收起分项";
-        if(btn){ btn.disabled = false; btn.textContent = "AI 分析"; }
+        if(btn){ btn.disabled = false; btn.textContent = "AI 重新分析"; }
+        uiToast("AI 分析已写入本题解析，后续打开直接展示");
         _aiAbort = null;
         return;
       }
@@ -2898,10 +2959,12 @@ async function explainWithAI(forceRefresh){
   clearTimeout(timeoutId);
   stopAiTimer();
   _aiAbort = null;
-  if(btn){ btn.disabled = false; btn.textContent = "AI 分析"; }
+  if(btn){ btn.disabled = false; btn.textContent = (db.optExps && db.optExps[qidAtStart] && db.optExps[qidAtStart].source === "ai") ? "AI 重新分析" : "AI 分析"; }
   if(cur && cur.i === qidAtStart){
-    db.optExps[cur.i] = buildLocalOptionBreakdown(cur, dispOrder);
-    save();
+    if(!db.optExps[cur.i]){
+      db.optExps[cur.i] = buildLocalOptionBreakdown(cur, dispOrder);
+      save();
+    }
     box.innerHTML = renderOptExpHtml(cur, dispOrder, db.optExps[cur.i]);
     box.style.display = "block";
     const lbtn = document.getElementById("localExpBtn");
