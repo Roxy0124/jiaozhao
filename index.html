@@ -1622,7 +1622,7 @@ function finishAnswer(origs){
   picked = origs;
   document.querySelectorAll(".opt").forEach((b,i) => {
     b.disabled = true;
-    b.classList.remove("elim");
+    b.classList.remove("elim","sel");
     if(isAns(cur, dispOrder[i])) b.classList.add("right");
     if(!ok && origs.indexOf(dispOrder[i]) >= 0) b.classList.add("wrong");
   });
@@ -1645,6 +1645,8 @@ function finishAnswer(origs){
     r.due = addDays(t, 1);
   }
   db.records[cur.i] = r;
+  db.history = db.history || {};
+  if(!db.history[t]) db.history[t] = {answered:0, correct:0, groups:0, ids:[]};
   db.history[t].answered += 1;
   if(!db.history[t].ids) db.history[t].ids = [];
   if(db.history[t].ids.indexOf(cur.i) < 0) db.history[t].ids.push(cur.i);
@@ -1680,12 +1682,12 @@ function matchConceptNote(q){
   return "";
 }
 function isPlaceholderExp(e){
-  const s = (e || "").trim();
+  const s = String(e || "").trim();
   return !s || (/^正确答案是[「“].+[」”][。.]?\s*(考点[:：].*)?$/.test(s) && s.length < 48);
 }
 
 function coreOneSentence(e){
-  const s = (e || "").trim()
+  const s = String(e || "").trim()
     .replace(/^正确答案是[「“][^」”]+[」”][。.]\s*/g, "")
     .replace(/\s*考点[:：][^。\n]+[。.]?$/g, "");
   if(!s) return "";
@@ -1794,6 +1796,10 @@ function showFeedback(k, ok){
     : coreOneSentence(cur.e);
   const cached = db.optExps && db.optExps[cur.i];
   const isAiCached = !!(cached && cached.source === "ai");
+  let cachedHtml = "";
+  if(cached){
+    try{ cachedHtml = renderOptExpHtml(cur, dispOrder, cached); }catch(e){ cachedHtml = ""; }
+  }
   fb.innerHTML = `${verdict}<p class="exp" id="fbCoreExp">${esc(oneLine)}</p>` +
     (tp ? `<p class="kp">考点：${tp}　｜　${typeName(cur)}${cur.s ? "　｜　" + cur.s : ""}</p>` : "") +
     `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
@@ -1802,7 +1808,8 @@ function showFeedback(k, ok){
       <span id="aiTimerTag" class="hint" style="display:none"></span>
       <button class="mini-btn" id="aiSkipBtn" style="display:none" onclick="skipAiAnalysis()">跳过，改用内置分析</button>
     </div>
-    <div id="aiTrapBox" style="display:none">${cached ? renderOptExpHtml(cur, dispOrder, cached) : ""}</div>`;
+    <div id="aiTrapBox" style="display:none">${cachedHtml}</div>`;
+  fb.style.display = "block";
   fb.classList.add("show");
   const nw = document.getElementById("noteWrap");
   if(nw) nw.innerHTML = noteBlockHtml(cur.i);
