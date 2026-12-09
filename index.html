@@ -280,6 +280,25 @@ html.dark .opt-exp-badge.no{background:rgba(217,113,95,.16);color:#E28C7D}
 .exam-dot.done{background:var(--green-soft);border-color:var(--green);color:var(--green);font-weight:700}
 .exam-dot.cur{outline:2px solid var(--gold);font-weight:700}
 
+/* 题库列表美化 & AI对话面板 */
+.row{display:flex;align-items:center;gap:10px;padding:11px 14px;border-top:1px solid var(--line);cursor:pointer;transition:background .15s}
+.row:hover{background:var(--green-soft)}
+.row .id{flex:0 0 auto;font-size:11.5px;font-weight:600;color:var(--sub);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums}
+.row .qt{flex:1;min-width:0;font-size:13.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .st{flex:0 0 auto;font-size:11.5px;padding:2px 8px;border-radius:99px;background:var(--paper);color:var(--sub);white-space:nowrap}
+.row .st.ok{background:#ECFDF5;color:#059669}
+.row .st.mid{background:#FEF3C7;color:#D97706}
+.row .st.bad{background:var(--red-soft);color:var(--red)}
+body.dark .row .id,body.dark .row .st{background:#1C1614}
+.chat-box{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:12px}
+.chat-log{max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.chat-msg{padding:8px 11px;border-radius:10px;font-size:13.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
+.chat-msg.user{align-self:flex-end;background:var(--green);color:#fff;max-width:86%}
+.chat-msg.ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);color:var(--ink);max-width:94%}
+.chat-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.chat-inp-row{display:flex;gap:8px;align-items:center}
+.chat-inp-row input{flex:1;font:inherit;font-size:13.5px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)}
+
 /* 夜间护眼模式 */
 body.dark{
   --paper:#1C1614; --card:#3D2E27; --ink:#F7EFE9; --sub:#B3A196;
@@ -334,6 +353,7 @@ body.font-lg .opt{font-size:17px}
 
 <div id="toastWrap" class="toast-wrap"></div>
 <div id="uiModalBg" class="uimodal-bg"><div class="uimodal-box"><h3 id="uiModalTitle">提示</h3><p id="uiModalMsg"></p><div id="uiModalAct" class="uimodal-act"></div></div></div>
+<input type="file" id="importFile" accept=".json,application/json" style="position:fixed;left:-9999px;top:-9999px;opacity:0;width:1px;height:1px" onchange="importData(this)">
 <script>
 /* ==================================================================
    题库：104题，五类混排
@@ -811,11 +831,36 @@ function syncAiBank(){
 let db = load();
 syncAiBank();
 applyCustomExps();
+applyQuestionPatches();
 function applyCustomExps(){
   if(!db || !db.customExps) return;
   Object.keys(db.customExps).forEach(id => {
     if(QMAP[id] && db.customExps[id]) QMAP[id].e = db.customExps[id];
   });
+}
+function applyQuestionPatches(){
+  if(!db) return;
+  if(db.editedQuestions && typeof db.editedQuestions === "object"){
+    Object.keys(db.editedQuestions).forEach(id => {
+      const patch = db.editedQuestions[id];
+      if(QMAP[id] && patch){
+        if(patch.q) QMAP[id].q = patch.q;
+        if(Array.isArray(patch.o) && patch.o.length >= 2) QMAP[id].o = patch.o;
+        if(patch.a !== undefined) QMAP[id].a = patch.a;
+        if(patch.e) QMAP[id].e = patch.e;
+      }
+    });
+  }
+  if(Array.isArray(db.deletedQuestions) && db.deletedQuestions.length){
+    const delSet = new Set(db.deletedQuestions);
+    const filterArr = arr => {
+      for(let i = arr.length - 1; i >= 0; i--){
+        if(delSet.has(arr[i].i)) arr.splice(i, 1);
+      }
+    };
+    filterArr(BANK); filterArr(JC); filterArr(SZ); filterArr(ALLQ);
+    delSet.forEach(id => { delete QMAP[id]; });
+  }
 }
 function load(){
   let raw = null;
@@ -830,6 +875,9 @@ function load(){
     reminder: {enabled: true, time: "10:00", lastShownDate: ""},
     optExps: {},        // 题目id -> {source, core, options:{origIdx:str}, trap:str}
     customExps: {},     // 题目id -> AI写入的核心解析文本
+    editedQuestions: {}, // 题目id -> {q,o,a,e}
+    deletedQuestions: [], // 已删除题目id数组
+    aiChats: {},        // 题目id -> 追问对话
     session: null,      // 当前未做完的一组 {ids, idx, answers}
     day: todayStr(),
     doneToday: 0,       // 今日已答题数
@@ -841,9 +889,9 @@ function load(){
     cloud: {url:"", key:""}   // 云同步：Supabase 地址与公开密钥
   };
 }
-function save(){
+function save(skipPush){
   try{ localStorage.setItem(LS_KEY, JSON.stringify(db)); }catch(e){}
-  if(typeof schedulePush === "function") schedulePush();
+  if(!skipPush && typeof schedulePush === "function") schedulePush();
 }
 
 /* 跨天重置 */
@@ -1149,8 +1197,7 @@ function renderHome(){
     <button onclick="openAnalysis()">学情</button>
     <button onclick="openNotes()">笔记</button>
     <button onclick="openSync()">数据</button>
-  </div>
-  <input type="file" id="importFile" accept=".json,application/json" style="display:none" onchange="importData(this)">`;
+  </div>`;
 }
 
 /* 答题页 */
@@ -1235,14 +1282,29 @@ function toggleElim(k){
   if(answered) return;
   const b = document.querySelector('.opt[data-k="' + k + '"]');
   if(!b) return;
-  if(elimSet.has(k)){ elimSet.delete(k); b.classList.remove("elim"); }
-  else{ elimSet.add(k); b.classList.add("elim"); }
+  if(elimSet.has(k)){
+    elimSet.delete(k);
+    b.classList.remove("elim");
+  }else{
+    elimSet.add(k);
+    b.classList.add("elim");
+    if(selSet.has(k)){
+      selSet.delete(k);
+      b.classList.remove("sel");
+      const sb = document.getElementById("subBtn");
+      if(sb) sb.disabled = selSet.size === 0;
+    }
+  }
   if(navigator.vibrate) navigator.vibrate(12);
 }
 function toggleSel(k){
   if(answered) return;
   const b = document.querySelector('.opt[data-k="' + k + '"]');
   if(!b) return;
+  if(elimSet.has(k)){
+    elimSet.delete(k);
+    b.classList.remove("elim");
+  }
   if(selSet.has(k)){ selSet.delete(k); b.classList.remove("sel"); }
   else{ selSet.add(k); b.classList.add("sel"); }
   const sb = document.getElementById("subBtn");
@@ -1266,7 +1328,7 @@ function dismissElimHint(){
 
 function bindOpts(){
   const multi = Array.isArray(cur.a);
-  const canElim = !multi && cur.t !== "judge";
+  const canElim = cur.t !== "judge";
   document.querySelectorAll(".opt").forEach(b => {
     const k = Number(b.dataset.k);
     const start = () => {
@@ -1552,11 +1614,11 @@ function renderQuiz(){
       <span class="tag">${LV_NAME[lvOf(cur)]}</span>
       ${star ? '<span class="tag star">★ 重点</span>' : ''}
       <span class="tag">${cur.i}</span>
-      <button class="mini-btn" style="margin-left:auto" onclick="goHome()">暂存回首页</button>
+      <button class="mini-btn" style="margin-left:auto" onclick="openReportModal()">报错</button><button class="mini-btn" onclick="goHome()">暂存回首页</button>
     </div>
     ${cur.m ? `<div class="mat-wrap ${matCollapsed ? "collapsed" : ""}" id="matWrap"><div class="mat">${cur.m}</div>${cur.m.length > 75 ? `<button class="mat-toggle" onclick="toggleMat()">${matCollapsed ? "展开材料全文" : "收起材料"}</button>` : ""}</div>` : ""}
     <p class="stem">${cur.q}</p>
-    ${(!db.seenElimHint && !isMulti && !isJudge) ? `<div class="hint-banner" id="elimHintBar"><span>提示：长按（或电脑右键）选项可划掉排除干扰项</span><button class="mini-btn" onclick="dismissElimHint()">知道了</button></div>` : ""}
+    ${(!db.seenElimHint && !isJudge) ? `<div class="hint-banner" id="elimHintBar"><span>提示：长按（或电脑右键）选项可划掉排除干扰项</span><button class="mini-btn" onclick="dismissElimHint()">知道了</button></div>` : ""}
     <div class="opts" id="opts">${opts}</div>
     ${isMulti && !recNow ? `<div class="next" id="subRow">
       <span class="hint">多选题：选好再点提交</span>
@@ -1805,10 +1867,12 @@ function showFeedback(k, ok){
     `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <button class="btn gold" style="font-size:13px;padding:5px 12px" id="localExpBtn" onclick="toggleLocalAnalysis()">分项分析</button>
       <button class="btn ghost" style="font-size:13px;padding:5px 12px" id="aiTrapBtn" onclick="explainWithAI(true)">${isAiCached ? "AI 重新分析" : "AI 分析"}</button>
+      <button class="btn ghost" style="font-size:13px;padding:5px 12px" id="aiFollowBtn" onclick="toggleFollowChat()">追问 AI</button>
       <span id="aiTimerTag" class="hint" style="display:none"></span>
       <button class="mini-btn" id="aiSkipBtn" style="display:none" onclick="skipAiAnalysis()">跳过，改用内置分析</button>
     </div>
-    <div id="aiTrapBox" style="display:none">${cachedHtml}</div>`;
+    <div id="aiTrapBox" style="display:none">${cachedHtml}</div>
+    <div id="aiFollowBox" style="display:none"></div>`;
   fb.style.display = "block";
   fb.classList.add("show");
   const nw = document.getElementById("noteWrap");
@@ -2025,6 +2089,13 @@ function renderNotes(){
   </div>`;
 }
 
+function toggleAllGroups(btn){
+  const dets = document.querySelectorAll('#view details.grp');
+  if(!dets.length) return;
+  const anyClosed = Array.from(dets).some(d => !d.open);
+  dets.forEach(d => { d.open = anyClosed; });
+  if(btn) btn.textContent = anyClosed ? "全部收起" : "全部展开";
+}
 function exportNotes(){
   const t = todayStr();
   const lines = [`# 我的笔记（${t}）`, ""];
@@ -2056,6 +2127,7 @@ function exportData(){
     app: "yuwen_quiz", version: 1, exportedAt: t,
     cfg: db.cfg, records: db.records, notes: db.notes,
     aiBank: db.aiBank || [], aiDiag: db.aiDiag || null,
+    optExps: db.optExps || {}, customExps: db.customExps || {}, editedQuestions: db.editedQuestions || {}, deletedQuestions: db.deletedQuestions || [],
     history: db.history, session: db.session, queue: db.queue
   };
   const blob = new Blob([JSON.stringify(out, null, 2)], {type:"application/json;charset=utf-8"});
@@ -2119,9 +2191,34 @@ function importData(input){
         ids: mergedIds
       };
     });
+    if(data.optExps && typeof data.optExps === "object"){
+      db.optExps = db.optExps || {};
+      Object.keys(data.optExps).forEach(id => {
+        if(!db.optExps[id] || (data.optExps[id] && data.optExps[id].source === "ai" && db.optExps[id].source !== "ai")){
+          db.optExps[id] = data.optExps[id];
+        }
+      });
+    }
+    if(data.customExps && typeof data.customExps === "object"){
+      db.customExps = db.customExps || {};
+      Object.keys(data.customExps).forEach(id => {
+        if(data.customExps[id] && (!db.customExps[id] || (data.optExps && data.optExps[id] && data.optExps[id].source === "ai"))){
+          db.customExps[id] = data.customExps[id];
+        }
+      });
+      if(typeof applyCustomExps === "function") applyCustomExps();
+    }
+    if(data.editedQuestions && typeof data.editedQuestions === "object"){
+      db.editedQuestions = Object.assign({}, db.editedQuestions || {}, data.editedQuestions);
+    }
+    if(Array.isArray(data.deletedQuestions)){
+      db.deletedQuestions = [...new Set([...(db.deletedQuestions||[]), ...data.deletedQuestions])];
+    }
+    if(typeof applyQuestionPatches === "function") applyQuestionPatches();
     if(data.cfg && data.cfg.set) db.cfg.set = data.cfg.set;
     db.queue = []; db.session = null;
     save();
+    input.value = "";
     uiAlert("合并完成，进度已经接上了。");
     view = "home"; render();
   };
@@ -2147,7 +2244,7 @@ function packPayload(){
     const x = db.history[d];
     h[d] = [x.answered||0, x.correct||0, x.groups||0];
   });
-  return {v:2, t:todayStr(), s:db.cfg.set, r, n:db.notes||{}, h, ab:db.aiBank||[], oe:db.optExps||{}, ce:db.customExps||{}};
+  return {v:2, t:todayStr(), s:db.cfg.set, r, n:db.notes||{}, h, ab:db.aiBank||[], oe:db.optExps||{}, ce:db.customExps||{}, eq:db.editedQuestions||{}, dq:db.deletedQuestions||[]};
 }
 
 /* 合并规则：同题取练得多的、错题次数取大的、笔记取长的、当日取答得多的 */
@@ -2186,6 +2283,17 @@ function mergePayload(data, keepSession){
     });
     applyCustomExps();
   }
+  if(data.eq && typeof data.eq === "object"){
+    db.editedQuestions = db.editedQuestions || {};
+    Object.keys(data.eq).forEach(id => {
+      if(data.eq[id] && !db.editedQuestions[id]){ db.editedQuestions[id] = data.eq[id]; changed = true; }
+    });
+  }
+  if(Array.isArray(data.dq) && data.dq.length){
+    db.deletedQuestions = [...new Set([...(db.deletedQuestions||[]), ...data.dq])];
+    changed = true;
+  }
+  applyQuestionPatches();
   Object.keys(data.n || {}).forEach(id => {
     const mine = db.notes[id] || "", theirs = data.n[id] || "";
     if(theirs.length > mine.length){ db.notes[id] = theirs; changed = true; }
@@ -2235,10 +2343,11 @@ function clearGistCfg(){
   uiToast("已清除 Gist 配置");
 }
 let _pushTimer = null;
+let _pushPausedUntil = 0;
 function schedulePush(){
-  if(!gistReady()) return;
+  if(!gistReady() || Date.now() < _pushPausedUntil) return;
   clearTimeout(_pushTimer);
-  _pushTimer = setTimeout(() => { gistPush(true); }, 4000);
+  _pushTimer = setTimeout(() => { gistPush(true); }, 15000);
 }
 function copyCredsCode(){
   const payload = {
@@ -2298,10 +2407,15 @@ async function gistPush(silent){
     if(!res.ok){
       let errMsg = "HTTP " + res.status;
       try{ const ej = await res.json(); if(ej && ej.message) errMsg += " (" + ej.message + ")"; }catch(_){}
-      if(res.status === 403){
-        errMsg += tok.startsWith("github_pat_")
-          ? " — 提示：Fine-grained Token 需在 Account permissions → Gists 设为 Read and write，或改用 Classic Token(ghp_) 并勾选 gist"
-          : " — 提示：请确认创建的是 Classic Token 且勾选了 gist 权限";
+      if(res.status === 403 || res.status === 429){
+        if(/rate limit/i.test(errMsg) || res.status === 429){
+          _pushPausedUntil = Date.now() + 15 * 60 * 1000;
+          errMsg = "触发 GitHub 接口频率限制，自动同步已暂停 15 分钟，请稍后再试（可先点上方「备份到文件」保存本地备份）";
+        }else{
+          errMsg += tok.startsWith("github_pat_")
+            ? " — 提示：Fine-grained Token 需在 Account permissions → Gists 设为 Read and write，或改用 Classic Token(ghp_) 并勾选 gist"
+            : " — 提示：请确认创建的是 Classic Token 且勾选了 gist 权限";
+        }
       }
       throw new Error(errMsg);
     }
@@ -2311,7 +2425,7 @@ async function gistPush(silent){
       db.gist.lastSync = new Date().toLocaleString("zh-CN");
       db.lastBackupAt = todayStr();
       db.answeredSinceBackup = 0;
-      save();
+      save(true);
     }
     setGistStatus("ok", "已备份 · " + (db.gist.lastSync || "刚刚"));
     if(!silent){ uiToast("已成功备份到私有 Gist！", "ok"); render(); }
@@ -2343,7 +2457,7 @@ async function gistPull(silent){
     const parsed = JSON.parse(raw);
     const changed = mergePayload(parsed);
     db.gist.lastSync = new Date().toLocaleString("zh-CN");
-    save();
+    save(true);
     setGistStatus("ok", "已同步 · " + db.gist.lastSync);
     if(!silent){
       uiToast(changed ? "已从私有 Gist 拉取并合并进度！" : "云端与本地一致，无需更新", "ok");
@@ -2368,7 +2482,7 @@ function renderSync(){
     <p class="exp">换设备、清缓存前导一份，随时能原样读回来。</p>
     <div class="actions">
       <button class="btn" onclick="exportData()">备份到文件</button>
-      <button class="btn ghost" onclick="pickImport()">从文件恢复</button>
+      <label for="importFile" class="btn ghost" style="cursor:pointer;display:inline-flex;align-items:center">从文件恢复</label>
       <button class="btn ghost" onclick="exportMd()">导出错题本.md</button>
       <button class="btn ghost" onclick="resetToday()">重置今日进度</button>
     </div>
@@ -2876,6 +2990,260 @@ function skipAiAnalysis(){
   if(lbtn) lbtn.textContent = "收起分项";
   uiToast("已切换为内置分项分析");
 }
+
+/* ---------------- 做题即时追问 AI ---------------- */
+let _followBusy = false;
+function toggleFollowChat(){
+  const box = document.getElementById("aiFollowBox");
+  const btn = document.getElementById("aiFollowBtn");
+  if(!box || !cur) return;
+  if(box.style.display !== "none"){
+    box.style.display = "none";
+    if(btn) btn.textContent = "追问 AI";
+    return;
+  }
+  box.style.display = "block";
+  if(btn) btn.textContent = "收起追问";
+  renderFollowChat();
+}
+function renderFollowChat(){
+  const box = document.getElementById("aiFollowBox");
+  if(!box || !cur) return;
+  db.aiChats = db.aiChats || {};
+  const logs = db.aiChats[cur.i] || [];
+  const msgsHtml = logs.length
+    ? logs.map(m => `<div class="chat-msg ${m.role === "user" ? "user" : "ai"}">${esc(m.content)}</div>`).join("")
+    : `<div class="hint" style="padding:4px 0">针对这道题有任何疑问，可以直接向你配置的内嵌 AI 追问。</div>`;
+  box.innerHTML = `<div class="chat-box" style="margin-top:0;border:0;padding:0;background:transparent">
+    <div class="chat-log" id="followChatLog">${msgsHtml}</div>
+    <div class="chat-chips">
+      <button class="mini-btn" onclick="sendFollowChat('为什么不能选我刚才选的选项？')">为什么不选我的选项？</button>
+      <button class="mini-btn" onclick="sendFollowChat('帮我对比一下这道题最容易混淆的选项')">对比易混选项</button>
+      <button class="mini-btn" onclick="sendFollowChat('给我一个好记的记忆口诀')">给个记忆口诀</button>
+    </div>
+    <div class="chat-inp-row">
+      <input id="followChatInp" placeholder="输入你的疑问，按回车发送…" onkeydown="if(event.key==='Enter'){event.preventDefault();sendFollowChat();}">
+      <button class="btn" style="padding:7px 14px;font-size:13px" id="followSendBtn" onclick="sendFollowChat()" ${_followBusy ? "disabled" : ""}>${_followBusy ? "思考中…" : "发送"}</button>
+    </div>
+  </div>`;
+  const logEl = document.getElementById("followChatLog");
+  if(logEl) logEl.scrollTop = logEl.scrollHeight;
+}
+async function sendFollowChat(preset){
+  if(_followBusy || !cur) return;
+  if(!hasAiApi()){
+    uiToast("请先在「数据」→「AI 大模型接口」填入 API Key");
+    return;
+  }
+  const inp = document.getElementById("followChatInp");
+  const text = (preset !== undefined ? preset : (inp ? inp.value : "")).trim();
+  if(!text) return;
+  if(inp && preset === undefined) inp.value = "";
+  db.aiChats = db.aiChats || {};
+  const logs = db.aiChats[cur.i] = db.aiChats[cur.i] || [];
+  logs.push({role:"user", content:text});
+  _followBusy = true;
+  renderFollowChat();
+
+  const isJudge = cur.t === "judge";
+  const optLines = (dispOrder || cur.o.map((_,i)=>i)).map((orig, k) => {
+    const label = isJudge ? (orig === 0 ? "√" : "×") : "ABCDE"[k];
+    return `${label}. ${cur.o[orig]}`;
+  }).join("\n");
+  const userPickedTxt = Array.isArray(picked) && picked.length ? picked.map(o => cur.o[o]).join("、") : "未作答";
+  try{
+    const c = aiCfg();
+    const base = c.baseUrl.trim().replace(/\/+$/, "");
+    const res = await fetch(base + "/chat/completions", {
+      method: "POST",
+      headers: {"Content-Type":"application/json", "Authorization":"Bearer " + c.apiKey.trim()},
+      body: JSON.stringify({
+        model: c.model || "gpt-4o-mini",
+        temperature: 0.3,
+        messages: [
+          {role:"system", content:`你是深圳教师招聘考试名师，正在一对一解答考生的即时追问。请紧扣当前题目与考生疑问简明作答，直接讲清原理、区分点或记忆方法，不要客套寒暄。\n\n当前题目：\n${cur.m ? "材料：" + cur.m + "\n" : ""}${cur.q}\n选项：\n${optLines}\n正确答案：${ansText(cur)}\n考生所选：${userPickedTxt}\n当前解析：${cur.e || "无"}`},
+          ...logs.slice(-8)
+        ]
+      })
+    });
+    if(res.ok){
+      const data = await res.json();
+      const reply = (data.choices?.[0]?.message?.content || "").trim() || "暂时没有返回内容，请重试。";
+      logs.push({role:"assistant", content:reply});
+      save();
+    }else{
+      logs.push({role:"assistant", content:`请求失败（HTTP ${res.status}），请检查 AI 接口配置。`});
+    }
+  }catch(e){
+    logs.push({role:"assistant", content:"网络或接口请求失败，请稍后再试。"});
+  }finally{
+    _followBusy = false;
+    renderFollowChat();
+  }
+}
+
+/* ---------------- 题目报错与 AI 核查修改/删除 ---------------- */
+let _reportLogs = [];
+let _reportProposal = null;
+let _reportBusy = false;
+function openReportModal(){
+  if(!cur) return;
+  _reportLogs = [];
+  _reportProposal = null;
+  _reportBusy = false;
+  let bg = document.getElementById("reportModalBg");
+  if(!bg){
+    bg = document.createElement("div");
+    bg.id = "reportModalBg";
+    bg.className = "uimodal-bg show";
+    document.body.appendChild(bg);
+  }else{
+    bg.classList.add("show");
+  }
+  renderReportModal();
+}
+function closeReportModal(){
+  const bg = document.getElementById("reportModalBg");
+  if(bg) bg.remove();
+}
+function renderReportModal(){
+  const bg = document.getElementById("reportModalBg");
+  if(!bg || !cur) return;
+  const msgsHtml = _reportLogs.length
+    ? _reportLogs.map(m => `<div class="chat-msg ${m.role === "user" ? "user" : "ai"}">${esc(m.content)}</div>`).join("")
+    : `<div class="hint">请告诉 AI 这道题哪里不对（如答案有误、题干错漏、解析错误或题目过时），AI 会先核查是否真的出错，再决定修改或删除。</div>`;
+  let propHtml = "";
+  if(_reportProposal && _reportProposal.hasError){
+    if(_reportProposal.action === "edit" && _reportProposal.fixed){
+      const fx = _reportProposal.fixed;
+      const ansShow = Array.isArray(fx.a) ? fx.a.map(i => fx.o[i]).join("、") : (fx.o && fx.o[fx.a] ? fx.o[fx.a] : "");
+      propHtml = `<div class="ai-trap-box" style="margin:0 0 10px">
+        <div><strong>AI 核查确认有误，建议修改为：</strong></div>
+        <div style="margin-top:4px">题干：${esc(fx.q || cur.q)}</div>
+        ${Array.isArray(fx.o) ? `<div style="margin-top:4px">选项：${fx.o.map((x,i)=>"ABCDE"[i]+"."+esc(x)).join(" / ")}</div>` : ""}
+        ${ansShow ? `<div style="margin-top:4px">答案：${esc(ansShow)}</div>` : ""}
+        ${fx.e ? `<div style="margin-top:4px">解析：${esc(fx.e)}</div>` : ""}
+        <div style="margin-top:8px;display:flex;gap:8px">
+          <button class="btn" style="font-size:12.5px;padding:5px 12px" onclick="applyReportEdit()">确认应用修改</button>
+        </div>
+      </div>`;
+    }else if(_reportProposal.action === "delete"){
+      propHtml = `<div class="ai-trap-box" style="margin:0 0 10px">
+        <div><strong>AI 核查确认本题存在严重错误或已废止，建议删除本题。</strong></div>
+        <div style="margin-top:8px">
+          <button class="btn" style="background:var(--red);font-size:12.5px;padding:5px 12px" onclick="applyReportDelete()">确认删除本题</button>
+        </div>
+      </div>`;
+    }
+  }
+  bg.innerHTML = `<div class="uimodal-box" style="max-width:480px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h3 style="margin:0">题目报错与核查 · ${esc(cur.i)}</h3>
+      <button class="mini-btn" onclick="closeReportModal()">关闭</button>
+    </div>
+    <div style="font-size:12.5px;color:var(--sub);margin-bottom:8px;max-height:54px;overflow:hidden">${esc(cur.q)}</div>
+    <div class="chat-log" id="reportChatLog" style="max-height:200px;background:var(--paper);padding:10px;border-radius:10px;border:1px solid var(--line)">${msgsHtml}</div>
+    ${propHtml}
+    <div class="chat-chips">
+      <button class="mini-btn" onclick="sendReportChat('我认为这道题答案有误，请核查')">答案有误</button>
+      <button class="mini-btn" onclick="sendReportChat('题干或选项表述有错误，请核查')">题干/选项有误</button>
+      <button class="mini-btn" onclick="sendReportChat('解析与题目不符或过时，请核查')">解析不准确</button>
+      <button class="mini-btn" onclick="sendReportChat('这道题存在硬伤或重复过时，请核查是否应删除')">建议删除</button>
+    </div>
+    <div class="chat-inp-row">
+      <input id="reportChatInp" placeholder="说明哪里错了，发给内嵌 AI 核查…" onkeydown="if(event.key==='Enter'){event.preventDefault();sendReportChat();}">
+      <button class="btn" style="padding:7px 14px;font-size:13px" onclick="sendReportChat()" ${_reportBusy ? "disabled" : ""}>${_reportBusy ? "核查中…" : "发送"}</button>
+    </div>
+  </div>`;
+  const logEl = document.getElementById("reportChatLog");
+  if(logEl) logEl.scrollTop = logEl.scrollHeight;
+}
+async function sendReportChat(preset){
+  if(_reportBusy || !cur) return;
+  if(!hasAiApi()){
+    uiToast("请先在「数据」→「AI 大模型接口」填入 API Key");
+    return;
+  }
+  const inp = document.getElementById("reportChatInp");
+  const text = (preset !== undefined ? preset : (inp ? inp.value : "")).trim();
+  if(!text) return;
+  if(inp && preset === undefined) inp.value = "";
+  _reportLogs.push({role:"user", content:text});
+  _reportBusy = true;
+  renderReportModal();
+
+  const optLines = cur.o.map((x, i) => `${i}: ${x}`).join("\n");
+  try{
+    const c = aiCfg();
+    const base = c.baseUrl.trim().replace(/\/+$/, "");
+    const res = await fetch(base + "/chat/completions", {
+      method: "POST",
+      headers: {"Content-Type":"application/json", "Authorization":"Bearer " + c.apiKey.trim()},
+      body: JSON.stringify({
+        model: c.model || "gpt-4o-mini",
+        temperature: 0.2,
+        messages: [
+          {role:"system", content:`你是严谨的教师招聘考试审题专家。考生对本题提出报错，你必须先独立核查原题、选项、答案索引和解析是否真的存在错误，不可盲从考生。\n只返回纯 JSON（不要 markdown 代码块）：\n{"hasError":true或false,"reply":"先给出核查判断与依据，简洁清晰","action":"none"或"edit"或"delete","fixed":{"q":"修改后题干","o":["选项0","选项1",...],"a":正确下标或数组,"e":"修改后一句核心解析"}}。\n若无错误，hasError 为 false，action 为 "none"，fixed 为 null。\n\n当前题目(${cur.i}, 类型:${cur.t})：\n题干：${cur.q}\n选项(下标从0开始)：\n${optLines}\n当前答案下标：${JSON.stringify(cur.a)}\n当前解析：${cur.e || "无"}`},
+          ..._reportLogs.slice(-6)
+        ]
+      })
+    });
+    if(res.ok){
+      const data = await res.json();
+      const raw = (data.choices?.[0]?.message?.content || "").replace(/```json|```/gi, "").trim();
+      let parsed = null;
+      try{ parsed = JSON.parse(raw); }catch(_){}
+      if(parsed && typeof parsed.reply === "string"){
+        _reportLogs.push({role:"assistant", content:parsed.reply});
+        _reportProposal = parsed;
+      }else{
+        _reportLogs.push({role:"assistant", content:raw || "核查完成，但未返回标准格式。"});
+      }
+    }else{
+      _reportLogs.push({role:"assistant", content:`核查请求失败（HTTP ${res.status}）。`});
+    }
+  }catch(e){
+    _reportLogs.push({role:"assistant", content:"网络请求失败，请稍后重试。"});
+  }finally{
+    _reportBusy = false;
+    renderReportModal();
+  }
+}
+function applyReportEdit(){
+  if(!cur || !_reportProposal || !_reportProposal.fixed) return;
+  const fx = _reportProposal.fixed;
+  db.editedQuestions = db.editedQuestions || {};
+  const patch = {
+    q: fx.q || cur.q,
+    o: Array.isArray(fx.o) && fx.o.length >= 2 ? fx.o : cur.o,
+    a: fx.a !== undefined ? fx.a : cur.a,
+    e: fx.e || cur.e
+  };
+  db.editedQuestions[cur.i] = patch;
+  Object.assign(cur, patch);
+  if(QMAP[cur.i]) Object.assign(QMAP[cur.i], patch);
+  if(db.optExps && db.optExps[cur.i]) delete db.optExps[cur.i];
+  save();
+  closeReportModal();
+  orderForId = null;
+  renderQuiz();
+  uiToast("已根据 AI 核查结果修改并保存本题", "ok");
+}
+function applyReportDelete(){
+  if(!cur) return;
+  const delId = cur.i;
+  db.deletedQuestions = db.deletedQuestions || [];
+  if(!db.deletedQuestions.includes(delId)) db.deletedQuestions.push(delId);
+  if(db.session && Array.isArray(db.session.ids)){
+    db.session.ids = db.session.ids.filter(id => id !== delId);
+  }
+  applyQuestionPatches();
+  save();
+  closeReportModal();
+  uiToast(`已永久删除题目 ${delId}`, "ok");
+  nextQ();
+}
+
 async function explainWithAI(forceRefresh){
   const box = document.getElementById("aiTrapBox");
   const btn = document.getElementById("aiTrapBtn");
@@ -3337,45 +3705,19 @@ function commitBankSearch(){
   const b = document.getElementById("bankBody");
   if(b) b.innerHTML = renderBankBody();
 }
-function openSearchModal(){
-  if(document.getElementById("searchModal")) return;
-  const div = document.createElement("div");
-  div.id = "searchModal";
-  div.style.cssText = "position:fixed;inset:0;background:rgba(30,24,18,.48);z-index:999;display:flex;align-items:center;justify-content:center;padding:18px";
-  div.innerHTML = `
-    <div style="width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px">
-      <div style="font-size:15px;font-weight:700;margin-bottom:10px">题库检索（支持汉字或拼音）</div>
-      <input class="search" id="modalSearchInp" placeholder="输入关键词或连续拼音（如 jiaoyu、cenci）" value="${esc(bankQuery)}" style="margin-bottom:12px">
-      <div style="display:flex;gap:8px;justify-content:flex-end">
-        <button class="btn ghost" onclick="document.getElementById('searchModal')?.remove()">取消</button>
-        <button class="btn" onclick="applyModalSearch()">确定搜索</button>
-      </div>
-    </div>`;
-  document.body.appendChild(div);
-  setTimeout(() => document.getElementById("modalSearchInp")?.focus(), 40);
-}
-function applyModalSearch(){
-  const v = document.getElementById("modalSearchInp")?.value || "";
-  bankQuery = v;
-  const inp = document.getElementById("qsearch");
-  if(inp) inp.value = v;
-  document.getElementById("searchModal")?.remove();
-  const b = document.getElementById("bankBody");
-  if(b) b.innerHTML = renderBankBody();
-}
+
 
 function rowHtml(q){
   const r = db.records[q.i];
   const st = !r ? ["未练",""] : isMastered(q.i) ? ["已掌握","ok"]
     : r.wrong >= 2 ? [`错${r.wrong}次`,"bad"]
     : r.wrong === 1 ? ["错1次","mid"] : [`对${r.right}次`,"ok"];
-  const rate = rateOf(q.i);
-  const rt = rate === null ? "" : ` · ${rate}%`;
-  const kind = q.i.startsWith("SZ") ? "时政" : q.i[0] === "J" ? "教综" : "学科";
+  const brief = (q.q || "").replace(/\s+/g, " ").trim();
+  const preview = brief.length > 26 ? brief.slice(0, 26) + "…" : brief;
   return `<div class="row" onclick="jumpTo('${q.i}')">
     <span class="id">${q.i}</span>
-    <span class="qt">${esc(q.q)}</span>
-    <span class="st ${st[1]}">${kind}${rt} · ${st[0]}</span>
+    <span class="qt">${esc(preview)}</span>
+    <span class="st ${st[1]}">${typeName(q)} · ${st[0]}</span>
   </div>`;
 }
 function jumpTo(id){
@@ -3535,7 +3877,7 @@ function renderBank(){
         onblur="if(!isBankComposing)commitBankSearch()"
         onkeydown="if(event.key==='Enter'&&!isBankComposing){commitBankSearch();this.blur();}">
       <button class="btn ghost" style="padding:8px 12px;font-size:13px;white-space:nowrap" onclick="commitBankSearch()">搜索</button>
-      <button class="btn ghost" style="padding:8px 12px;font-size:13px;white-space:nowrap" onclick="openSearchModal()">弹窗输入</button>
+      
     </div>
     <div id="bankBody">${body}</div>
   </div>`;
