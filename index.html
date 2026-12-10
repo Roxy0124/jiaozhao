@@ -2427,6 +2427,23 @@ function mergePayload(data, keepSession){
 
 /* ---------------- GitHub 私有 Gist 云备份（零建表·自带历史版本） ---------------- */
 let gistTimer = null, gistBusy = false, gistStatus = "off";
+function normalizeGistId(s){
+  const v = String(s || "").trim().replace(/\/+$/, "");
+  if(!v) return "";
+  if(v.includes("/")) return v.split("/").pop().split("?")[0].split("#")[0].trim();
+  return v;
+}
+async function readGistBackupObj(data){
+  const files = data && data.files ? data.files : {};
+  const f = files["jiaozhao_backup.json"] || Object.values(files).find(x => x && x.filename && x.filename.endsWith(".json"));
+  if(!f) throw new Error("Gist 中未找到 jiaozhao_backup.json");
+  let raw = f.content || "";
+  if(f.truncated && f.raw_url){
+    const r2 = await fetch(f.raw_url, { cache: "no-store" });
+    if(r2.ok) raw = await r2.text();
+  }
+  return JSON.parse(raw);
+}
 function gistCfg(){ if(!db.gist) db.gist = {token:"", gistId:"", lastSync:""}; return db.gist; }
 function gistReady(){ const g = gistCfg(); return !!(g.token && g.token.trim().length > 8); }
 function setGistStatus(s, msg){
@@ -2439,13 +2456,18 @@ function setGistStatus(s, msg){
 }
 function saveGistCfg(){
   const tk = (document.getElementById("gistToken")?.value || "").trim();
-  const gid = (document.getElementById("gistId")?.value || "").trim();
+  const gid = normalizeGistId(document.getElementById("gistId")?.value || "");
   if(!tk){ uiToast("请先填入 GitHub Token", "err"); return; }
-  db.gist = {token: tk, gistId: gid, lastSync: gistCfg().lastSync || ""};
-  save();
+  db.gist = {token: tk, gistId: gid, lastSync: gistCfg().lastSync || "", lastHash: "", remoteCount: gistCfg().remoteCount};
+  save(true);
   setGistStatus("idle");
-  uiToast("Gist 配置已保存，可直接点「立即备份到 Gist」", "ok");
   render();
+  if(gid){
+    uiToast("Gist 配置已保存，正在从云端拉取合并…", "ok");
+    gistPull(false);
+  }else{
+    uiToast("Gist 配置已保存，请点「立即备份到 Gist」", "ok");
+  }
 }
 function clearGistCfg(){
   db.gist = {token:"", gistId:"", lastSync:""};
@@ -2507,11 +2529,20 @@ function promptImportCreds(){
   if(!s.startsWith("CFG:")){ uiToast("口令格式不正确，需以 CFG: 开头", "err"); return; }
   try{
     const obj = JSON.parse(decodeURIComponent(escape(atob(s.slice(4)))));
-    if(obj.gist) db.gist = obj.gist;
+    if(obj.gist){
+      db.gist = obj.gist;
+      db.gist.gistId = normalizeGistId(db.gist.gistId);
+      db.gist.lastHash = "";
+    }
     if(obj.ai) db.aiCfg = obj.ai;
-    save();
-    uiToast("配置已恢复！如已填 Gist ID，可点「从 Gist 拉取合并」找回进度", "ok");
+    save(true);
     render();
+    if(db.gist && db.gist.gistId){
+      uiToast("配置已恢复，正在自动从 Gist 拉取合并进度…", "ok");
+      gistPull(false);
+    }else{
+      uiToast("配置已恢复！", "ok");
+    }
   }catch(e){
     uiToast("配置口令解析失败，请检查是否复制完整", "err");
   }
@@ -2523,13 +2554,27 @@ async function gistPush(silent){
   const g = gistCfg();
   gistBusy = true; setGistStatus("busy");
   try{
+    const tok = g.token.trim();
+    if(g.gistId && g.gistId.trim()){
+      try{
+        const preRes = await fetch("https://api.github.com/gists/" + normalizeGistId(g.gistId), {
+          cache: "no-store",
+          headers: { "Accept": "application/vnd.github+json", "Authorization": "Bearer " + tok }
+        });
+        if(preRes.ok){
+          const preData = await preRes.json();
+          const preParsed = await readGistBackupObj(preData);
+          if(mergePayload(preParsed, true)) save(true);
+        }
+      }catch(_){}
+    }
+    const finalHash = payloadHashStr();
     const contentStr = JSON.stringify(packPayload(), null, 2);
     const body = JSON.stringify({
       description: "拾错进度备份（私有）",
       public: false,
       files: { "jiaozhao_backup.json": { content: contentStr } }
     });
-    const tok = g.token.trim();
     const headers = {
       "Accept": "application/vnd.github+json",
       "Authorization": "Bearer " + tok,
@@ -2558,7 +2603,8 @@ async function gistPush(silent){
     if(data && data.id){
       db.gist.gistId = data.id;
       db.gist.lastSync = new Date().toLocaleString("zh-CN");
-      db.gist.lastHash = curHash;
+      db.gist.lastHash = finalHash;
+      db.gist.remoteCount = Object.keys(db.records || {}).length;
       db.lastBackupAt = todayStr();
       db.answeredSinceBackup = 0;
       save(true);
@@ -2580,7 +2626,9 @@ async function gistPull(silent){
   }
   gistBusy = true; setGistStatus("busy");
   try{
-    const res = await fetch("https://api.github.com/gists/" + g.gistId.trim(), {
+    const gid = normalizeGistId(g.gistId);
+    const res = await fetch("https://api.github.com/gists/" + gid, {
+      cache: "no-store",
       headers: {
         "Accept": "application/vnd.github+json",
         "Authorization": "Bearer " + g.token.trim()
@@ -2588,17 +2636,20 @@ async function gistPull(silent){
     });
     if(!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
-    const raw = data?.files?.["jiaozhao_backup.json"]?.content;
-    if(!raw) throw new Error("Gist 中未找到 jiaozhao_backup.json");
-    const parsed = JSON.parse(raw);
+    const parsed = await readGistBackupObj(data);
+    const remoteCnt = Object.keys(parsed.r || {}).length;
     const changed = mergePayload(parsed);
+    db.gist.gistId = gid;
+    db.gist.remoteCount = remoteCnt;
     db.gist.lastSync = new Date().toLocaleString("zh-CN");
     if(coreHashOf(parsed) === payloadHashStr()) db.gist.lastHash = payloadHashStr();
     save(true);
     setGistStatus("ok", "已同步 · " + db.gist.lastSync);
+    if(changed || !silent){
+      render();
+    }
     if(!silent){
       uiToast(changed ? "已从私有 Gist 拉取并合并进度！" : "云端与本地一致，无需更新", "ok");
-      render();
     }
   }catch(e){
     setGistStatus("err", "拉取失败：" + e.message);
@@ -2631,6 +2682,7 @@ function renderSync(){
     <p class="exp">无需建表或配置服务器，仅需一个带 <code>gist</code> 权限的 Token，即可自动将刷题记录、笔记与 AI 题库同步到你的私有 Gist。</p>
     <div class="actions" style="align-items:center;margin-top:10px">
       <span id="gistLine" class="cloudline ${gistReady() ? (gistStatus === 'off' ? 'ok' : gistStatus) : 'off'}">${gistReady() ? (gistCfg().lastSync ? '上次同步 ' + gistCfg().lastSync : '已配置，可点击备份') : '未配置'}</span>
+      ${gistCfg().gistId ? '<span class="tag" title="' + esc(gistCfg().gistId) + '">Gist: ' + esc(gistCfg().gistId.slice(0,6)) + '…' + esc(gistCfg().gistId.slice(-4)) + (typeof gistCfg().remoteCount === 'number' ? ' · 云端 ' + gistCfg().remoteCount + ' 题' : '') + '</span>' : ''}
       ${gistReady() ? '<button class="btn" style="font-size:13px;padding:6px 12px" onclick="gistPush(false)">立即备份到 Gist</button><button class="btn ghost" style="font-size:13px;padding:6px 12px" onclick="gistPull(false)">从 Gist 拉取合并</button>' : ''}
     </div>
     <details class="adv">
