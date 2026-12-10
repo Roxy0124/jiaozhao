@@ -1458,9 +1458,6 @@ function renderHome(){
     ${mascot}
     <div class="bubble">${catLine}</div>
     <button class="btn big" onclick="${reachedGoal ? 'addExtraGroup()' : 'startHomeGroup()'}">${btnText}</button>
-    <div class="mod-pills">
-      ${MODULE_OPTIONS.map(m => `<button class="mod-pill ${(db.cfg.practiceModule||'all')===m.k?'on':''}" onclick="setPracticeModule('${m.k}')">${m.label}</button>`).join("")}
-    </div>
     <div class="home-sub-actions">
       <button class="btn gold" style="font-size:13.5px;padding:9px 8px" onclick="aiGenerateWeakQuiz('auto','自适应',10)">薄弱项专练</button>
       <button class="btn ghost" style="font-size:13.5px;padding:9px 8px" onclick="openMockModal()">模拟考试</button>
@@ -1491,7 +1488,7 @@ function startModuleQuiz(mod){ ensureExtraBanksLoaded();
   save();
   startGroup(true);
 }
-function startHomeGroup(){ startGroup(); }
+function startHomeGroup(){ if(!db.session || !db.session.answers || !db.session.answers.length){ db.cfg.practiceModule = 'all'; db.session = null; } startGroup(); }
 function addExtraGroup(){
   db.cfg.practiceModule = 'all';
   db.extraGroupsToday = (db.extraGroupsToday || 0) + 1;
@@ -3165,7 +3162,7 @@ function openSync(){ view = "sync"; render(); }
 function renderSync(){
   el.innerHTML = `
   <div class="card">
-    <div class="meta"><span class="qno">文件备份</span><span class="tag">最稳</span></div>
+    <div class="meta"><span class="qno">文件备份</span><span class="tag">最稳</span><button class="mini-btn" style="margin-left:auto" onclick="goHome()">回首页</button></div>
     <p class="exp">换设备、清缓存前导一份，随时能原样读回来。</p>
     <div class="actions">
       <button class="btn" onclick="exportData()">备份到文件</button>
@@ -4790,7 +4787,7 @@ function renderBank(){
       <span class="tag">已练 ${Object.keys(db.records).length} 题</span>
       <button class="mini-btn" style="margin-left:auto" onclick="goHome()">回首页</button>
     </div>
-    <div style="font-size:12px;color:var(--sub);margin:-2px 0 10px;line-height:1.5">真题 ${ZT_BANK.length} · 学科 ${BANK.length} · 教综 ${JC_ALL.length} · 行测 ${XC.length} · 时政 ${SZ.length}</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--sub);margin:-2px 0 10px;line-height:1.5"><span>真题 ${ZT_BANK.length} · 学科 ${BANK.length} · 教综 ${JC_ALL.length} · 行测 ${XC.length} · 时政 ${SZ.length}</span><button class="mini-btn" style="white-space:nowrap" onclick="startModuleQuiz(bankScope==='all'?'all':bankScope)">专刷此分类</button></div>
     <div class="tabs" style="margin-bottom:8px">
       <button class="tab ${bankScope==='zt'?'on':''}" onclick="bankScope='zt';render()">真题</button>
       <button class="tab ${bankScope==='sub'?'on':''}" onclick="bankScope='sub';render()">学科</button>
