@@ -2714,11 +2714,27 @@ function setSbStatus(s, msg){
   elS.textContent = map[s] || msg || s;
   elS.className = "cloudline " + s;
 }
+function sbHeaders(key, extra){
+  const k = String(key || "").trim();
+  const h = { "apikey": k };
+  // 仅旧版 JWT anon key (eyJ...) 需要 Authorization Bearer；新版 sb_publishable_... 不应传 Bearer，否则会触发 HTTP 401
+  if(k.startsWith("eyJ")) h["Authorization"] = "Bearer " + k;
+  return Object.assign(h, extra || {});
+}
+function normalizeSbUrl(raw){
+  let u = String(raw || "").trim().replace(/\/+$/, "");
+  const m = u.match(/supabase\.com\/dashboard\/project\/([a-z0-9]+)/i);
+  if(m) u = `https://${m[1]}.supabase.co`;
+  return u;
+}
 function saveSbCfg(){
-  const url = (document.getElementById("sbUrl")?.value || "").trim().replace(/\/+$/, "");
-  const key = (document.getElementById("sbKey")?.value || "").trim();
+  const url = normalizeSbUrl(document.getElementById("sbUrl")?.value || "");
+  const key = (document.getElementById("sbKey")?.value || "").replace(/\s+/g, "");
   const room = (document.getElementById("sbRoom")?.value || "").trim() || "shicuo_default";
-  if(!url || !key){ uiToast("请填入 Supabase URL 与 Anon Key", "err"); return; }
+  if(!url || !key){ uiToast("请填入 Supabase URL 与 Key", "err"); return; }
+  if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)){
+    uiToast("Project URL 格式应为 https://xxxx.supabase.co", "err");
+  }
   db.cloud = {url, key, room, lastSync: sbCfg().lastSync || ""};
   save(true);
   setSbStatus("idle");
@@ -2732,6 +2748,16 @@ function clearSbCfg(){
   save(true); setSbStatus("off"); render();
   uiToast("已清除 Supabase 配置");
 }
+async function sbReadErr(res){
+  let msg = "HTTP " + res.status;
+  try{
+    const txt = await res.text();
+    const j = JSON.parse(txt);
+    if(j && (j.message || j.error || j.hint)) msg += " (" + (j.message || j.error || j.hint) + ")";
+  }catch(e){}
+  if(res.status === 401 && !msg.includes("(")) msg += "（Key 无效或不是 anon/publishable key）";
+  return msg;
+}
 async function sbPull(silent){
   if(!sbReady()) return;
   const c = sbCfg();
@@ -2739,10 +2765,10 @@ async function sbPull(silent){
   setSbStatus("busy");
   try{
     const res = await fetch(`${c.url}/rest/v1/shicuo_sync?sync_key=eq.${room}&select=payload,updated_at`, {
-      headers: {"apikey": c.key, "Authorization": "Bearer " + c.key},
+      headers: sbHeaders(c.key),
       cache: "no-store"
     });
-    if(!res.ok) throw new Error("HTTP " + res.status);
+    if(!res.ok) throw new Error(await sbReadErr(res));
     const rows = await res.json();
     if(Array.isArray(rows) && rows.length && rows[0].payload){
       const changed = mergePayload(rows[0].payload, true);
@@ -2751,7 +2777,7 @@ async function sbPull(silent){
       setSbStatus("ok", "已实时同步 " + c.lastSync);
       if(changed && !silent) uiToast("已从 Supabase 合并最新进度", "ok");
     }else{
-      setSbStatus("ok", "云端暂无存档，可点立即上传");
+      setSbStatus("ok", "云端暂无存档，可点立即同步");
     }
   }catch(e){
     setSbStatus("err", "拉取失败：" + e.message);
@@ -2766,19 +2792,17 @@ async function sbPush(silent){
     const payload = packPayload();
     const res = await fetch(`${c.url}/rest/v1/shicuo_sync?on_conflict=sync_key`, {
       method: "POST",
-      headers: {
-        "apikey": c.key,
-        "Authorization": "Bearer " + c.key,
+      headers: sbHeaders(c.key, {
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates,return=minimal"
-      },
+      }),
       body: JSON.stringify({
         sync_key: c.room || "shicuo_default",
         payload,
         updated_at: new Date().toISOString()
       })
     });
-    if(!res.ok) throw new Error("HTTP " + res.status);
+    if(!res.ok) throw new Error(await sbReadErr(res));
     c.lastSync = new Date().toLocaleTimeString();
     save(true);
     setSbStatus("ok", "已实时同步 " + c.lastSync);
@@ -2829,6 +2853,8 @@ function copySbSql(){
 );
 alter table public.shicuo_sync enable row level security;
 create policy "anon_all" on public.shicuo_sync for all using (true) with check (true);
+grant usage on schema public to anon, authenticated;
+grant all on table public.shicuo_sync to anon, authenticated;
 alter publication supabase_realtime add table public.shicuo_sync;`;
   if(navigator.clipboard && navigator.clipboard.writeText){
     navigator.clipboard.writeText(sql).then(() => uiToast("已复制 Supabase 建表 SQL", "ok")).catch(() => uiAlert(sql));
