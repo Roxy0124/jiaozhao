@@ -290,14 +290,27 @@ html.dark .opt-exp-badge.no{background:rgba(217,113,95,.16);color:#E28C7D}
 .row .st.mid{background:#FEF3C7;color:#D97706}
 .row .st.bad{background:var(--red-soft);color:var(--red)}
 body.dark .row .id,body.dark .row .st{background:#1C1614}
-.chat-box{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:12px}
-.chat-log{max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
-.chat-msg{padding:8px 11px;border-radius:10px;font-size:13.5px;line-height:1.65;white-space:pre-wrap;word-break:break-word}
-.chat-msg.user{align-self:flex-end;background:var(--green);color:#fff;max-width:86%}
-.chat-msg.ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);color:var(--ink);max-width:94%}
-.chat-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.chat-box{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:12px 14px}
+.chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12.5px;color:var(--sub);font-weight:600}
+.chat-log{max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;margin-bottom:10px;padding-right:2px}
+.chat-msg{padding:9px 12px;border-radius:12px;font-size:13.5px;line-height:1.68;word-break:break-word}
+.chat-msg.user{align-self:flex-end;background:var(--green);color:#fff;max-width:86%;white-space:pre-wrap;border-bottom-right-radius:4px}
+.chat-msg.ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);color:var(--ink);max-width:96%;border-bottom-left-radius:4px}
+.chat-msg.ai .ai-h{font-weight:700;font-size:13.5px;color:var(--ink);margin:6px 0 3px}
+.chat-msg.ai .ai-h:first-child{margin-top:0}
+.chat-msg.ai .ai-p{margin:0 0 6px}
+.chat-msg.ai .ai-p:last-child{margin-bottom:0}
+.chat-msg.ai .ai-li{display:flex;gap:6px;align-items:flex-start;margin:3px 0}
+.chat-msg.ai .ai-dot,.chat-msg.ai .ai-num{flex:0 0 auto;color:var(--green);font-weight:700}
+.chat-msg.ai strong{color:var(--ink);font-weight:700}
+.chat-msg.ai code{background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:12.5px}
+.chat-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:9px}
 .chat-inp-row{display:flex;gap:8px;align-items:center}
 .chat-inp-row input{flex:1;font:inherit;font-size:13.5px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--ink)}
+body.dark .chat-box{background:#1C1614;border-color:#544339}
+body.dark .chat-msg.ai{background:#2A201B;border-color:#544339;color:var(--ink)}
+body.dark .chat-msg.ai code{background:#1C1614;border-color:#544339}
+body.dark .chat-inp-row input{background:#2A201B;border-color:#544339;color:var(--ink)}
 
 /* 夜间护眼模式 */
 body.dark{
@@ -1362,8 +1375,9 @@ function newOrder(n){
   }
   return idx;
 }
-let pressTimer = null, elimLock = 0;
+let pressTimer = null, elimLock = 0, _lastTouchAt = 0;
 let selSet = new Set();
+let optExpOpenForId = null, followOpenForId = null;
 function toggleElim(k){
   if(answered) return;
   const b = document.querySelector('.opt[data-k="' + k + '"]');
@@ -1423,11 +1437,11 @@ function bindOpts(){
       pressTimer = setTimeout(() => { elimLock = Date.now(); toggleElim(k); }, 380);
     };
     const stop = () => { clearTimeout(pressTimer); };
-    b.addEventListener("touchstart", start, {passive:true});
+    b.addEventListener("touchstart", () => { _lastTouchAt = Date.now(); start(); }, {passive:true});
     b.addEventListener("touchend", stop);
     b.addEventListener("touchmove", stop);
     b.addEventListener("touchcancel", stop);
-    b.addEventListener("mousedown", start);
+    b.addEventListener("mousedown", () => { if(Date.now() - _lastTouchAt < 800) return; start(); });
     b.addEventListener("mouseup", stop);
     b.addEventListener("mouseleave", stop);
     b.addEventListener("contextmenu", e => { if(!canElim) return; e.preventDefault(); elimLock = Date.now(); toggleElim(k); });
@@ -1676,6 +1690,8 @@ function renderQuiz(){
     elimSet = new Set();
     selSet = new Set();
     elimLock = 0;
+    optExpOpenForId = null;
+    followOpenForId = null;
   }
   const r = db.records[cur.i];
   const star = (r?.wrong||0) >= 2 || !!cur.star || cur.t === "star";
@@ -1740,6 +1756,13 @@ function renderQuiz(){
     showFeedback(rp, rec.ok);
   }else{
     answered = false; picked = null;
+    document.querySelectorAll(".opt").forEach(b => {
+      const k = Number(b.dataset.k);
+      if(elimSet.has(k)) b.classList.add("elim");
+      if(selSet.has(k)) b.classList.add("sel");
+    });
+    const sb = document.getElementById("subBtn");
+    if(sb) sb.disabled = selSet.size === 0;
   }
   bindOpts();
 }
@@ -1957,6 +1980,8 @@ function showFeedback(k, ok){
     : coreOneSentence(cur.e);
   const cached = db.optExps && db.optExps[cur.i];
   const isAiCached = !!(cached && cached.source === "ai");
+  const keepExpOpen = (optExpOpenForId === cur.i) && !!cached;
+  const keepFollowOpen = (followOpenForId === cur.i);
   let cachedHtml = "";
   if(cached){
     try{ cachedHtml = renderOptExpHtml(cur, dispOrder, cached); }catch(e){ cachedHtml = ""; }
@@ -1964,16 +1989,17 @@ function showFeedback(k, ok){
   fb.innerHTML = `${verdict}<p class="exp" id="fbCoreExp">${esc(oneLine)}</p>` +
     (tp ? `<p class="kp">考点：${tp}　｜　${typeName(cur)}${cur.s ? "　｜　" + cur.s : ""}</p>` : "") +
     `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <button class="btn gold" style="font-size:13px;padding:5px 12px" id="localExpBtn" onclick="toggleLocalAnalysis()">分项分析</button>
+      <button class="btn gold" style="font-size:13px;padding:5px 12px" id="localExpBtn" onclick="toggleLocalAnalysis()">${keepExpOpen ? "收起分项" : "分项分析"}</button>
       <button class="btn ghost" style="font-size:13px;padding:5px 12px" id="aiTrapBtn" onclick="explainWithAI(true)">${isAiCached ? "AI 重新分析" : "AI 分析"}</button>
-      <button class="btn ghost" style="font-size:13px;padding:5px 12px" id="aiFollowBtn" onclick="toggleFollowChat()">追问 AI</button>
+      <button class="btn ghost" style="font-size:13px;padding:5px 12px" id="aiFollowBtn" onclick="toggleFollowChat()">${keepFollowOpen ? "收起追问" : "追问 AI"}</button>
       <span id="aiTimerTag" class="hint" style="display:none"></span>
       <button class="mini-btn" id="aiSkipBtn" style="display:none" onclick="skipAiAnalysis()">跳过，改用内置分析</button>
     </div>
-    <div id="aiTrapBox" style="display:none">${cachedHtml}</div>
-    <div id="aiFollowBox" style="display:none"></div>`;
+    <div id="aiTrapBox" data-qid="${cached ? esc(cur.i) : ""}" data-src="${cached ? esc(cached.source || "local") : ""}" style="display:${keepExpOpen ? "block" : "none"}">${cachedHtml}</div>
+    <div id="aiFollowBox" style="display:${keepFollowOpen ? "block" : "none"}"></div>`;
   fb.style.display = "block";
   fb.classList.add("show");
+  if(keepFollowOpen) renderFollowChat();
   const nw = document.getElementById("noteWrap");
   if(nw) nw.innerHTML = noteBlockHtml(cur.i);
   const row = document.getElementById("nextRow");
@@ -1987,7 +2013,9 @@ function toggleLocalAnalysis(){
   const box = document.getElementById("aiTrapBox");
   const btn = document.getElementById("localExpBtn");
   if(!box || !cur) return;
-  if(box.style.display !== "none"){
+  const isOpen = (box.style.display !== "none");
+  if(isOpen){
+    optExpOpenForId = null;
     box.style.display = "none";
     if(btn) btn.textContent = "分项分析";
     return;
@@ -1997,7 +2025,13 @@ function toggleLocalAnalysis(){
     db.optExps[cur.i] = buildLocalOptionBreakdown(cur, dispOrder);
     save();
   }
-  box.innerHTML = renderOptExpHtml(cur, dispOrder, db.optExps[cur.i]);
+  const srcTag = db.optExps[cur.i].source || "local";
+  if(box.dataset.qid !== cur.i || box.dataset.src !== srcTag || !box.innerHTML){
+    box.innerHTML = renderOptExpHtml(cur, dispOrder, db.optExps[cur.i]);
+    box.dataset.qid = cur.i;
+    box.dataset.src = srcTag;
+  }
+  optExpOpenForId = cur.i;
   box.style.display = "block";
   if(btn) btn.textContent = "收起分项";
 }
@@ -2419,9 +2453,12 @@ function mergePayload(data, keepSession){
     if(!cur || a[0] > (cur.answered||0)){ db.history[d] = {answered:a[0], correct:a[1], groups:a[2], ids:(cur&&cur.ids)||[]}; changed = true; }
   });
   if(data.s && data.s !== db.cfg.set){ db.cfg.set = data.s; changed = true; }
-  if(!keepSession){ db.queue = []; db.session = null; }
+  if(!keepSession && view !== "quiz"){ db.queue = []; db.session = null; }
   save();
-  if(keepSession) render();
+  if(keepSession){
+    if(view === "quiz") renderStats();
+    else render();
+  }
   return changed;
 }
 
@@ -2653,7 +2690,7 @@ async function gistPull(silent){
     const data = await res.json();
     const parsed = await readGistBackupObj(data);
     const remoteCnt = Object.keys(parsed.r || {}).length;
-    const changed = mergePayload(parsed);
+    const changed = mergePayload(parsed, view === "quiz");
     db.gist.gistId = gid;
     db.gist.remoteCount = remoteCnt;
     db.gist.lastSync = new Date().toLocaleString("zh-CN");
@@ -2661,7 +2698,8 @@ async function gistPull(silent){
     save(true);
     setGistStatus("ok", "已同步 · " + db.gist.lastSync);
     if(changed || !silent){
-      render();
+      if(view === "quiz") renderStats();
+      else render();
     }
     if(!silent){
       uiToast(changed ? "已从私有 Gist 拉取并合并进度！" : "云端与本地一致，无需更新", "ok");
@@ -3189,11 +3227,36 @@ function skipAiAnalysis(){
     db.optExps[cur.i] = buildLocalOptionBreakdown(cur, dispOrder);
     save();
   }
+  optExpOpenForId = cur.i;
   box.innerHTML = renderOptExpHtml(cur, dispOrder, db.optExps[cur.i]);
+  box.dataset.qid = cur.i;
+  box.dataset.src = db.optExps[cur.i].source || "local";
   box.style.display = "block";
   const lbtn = document.getElementById("localExpBtn");
   if(lbtn) lbtn.textContent = "收起分项";
   uiToast("已切换为内置分项分析");
+}
+
+function fmtAiText(raw){
+  const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  for(const rawLine of lines){
+    const t = rawLine.trim();
+    if(!t) continue;
+    if(/^```/.test(t) || /^[-*_]{3,}$/.test(t)) continue;
+    let s = esc(t)
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/__([^_]+)__/g, "<strong>$1</strong>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>");
+    const hMatch = s.match(/^#{1,4}\s+(.+)$/);
+    if(hMatch){ out.push(`<div class="ai-h">${hMatch[1]}</div>`); continue; }
+    const bMatch = s.match(/^[-*•]\s+(.+)$/);
+    if(bMatch){ out.push(`<div class="ai-li"><span class="ai-dot">•</span><span>${bMatch[1]}</span></div>`); continue; }
+    const nMatch = s.match(/^(\d+)[.、)]\s+(.+)$/);
+    if(nMatch){ out.push(`<div class="ai-li"><span class="ai-num">${nMatch[1]}.</span><span>${nMatch[2]}</span></div>`); continue; }
+    out.push(`<p class="ai-p">${s}</p>`);
+  }
+  return out.join("") || esc(raw || "");
 }
 
 /* ---------------- 做题即时追问 AI ---------------- */
@@ -3203,12 +3266,20 @@ function toggleFollowChat(){
   const btn = document.getElementById("aiFollowBtn");
   if(!box || !cur) return;
   if(box.style.display !== "none"){
+    followOpenForId = null;
     box.style.display = "none";
     if(btn) btn.textContent = "追问 AI";
     return;
   }
+  followOpenForId = cur.i;
   box.style.display = "block";
   if(btn) btn.textContent = "收起追问";
+  renderFollowChat();
+}
+function clearFollowChat(){
+  if(!cur || !db.aiChats) return;
+  delete db.aiChats[cur.i];
+  save();
   renderFollowChat();
 }
 function renderFollowChat(){
@@ -3217,9 +3288,15 @@ function renderFollowChat(){
   db.aiChats = db.aiChats || {};
   const logs = db.aiChats[cur.i] || [];
   const msgsHtml = logs.length
-    ? logs.map(m => `<div class="chat-msg ${m.role === "user" ? "user" : "ai"}">${esc(m.content)}</div>`).join("")
-    : `<div class="hint" style="padding:4px 0">针对这道题有任何疑问，可以直接向你配置的内嵌 AI 追问。</div>`;
-  box.innerHTML = `<div class="chat-box" style="margin-top:0;border:0;padding:0;background:transparent">
+    ? logs.map(m => m.role === "user"
+        ? `<div class="chat-msg user">${esc(m.content)}</div>`
+        : `<div class="chat-msg ai">${fmtAiText(m.content)}</div>`).join("")
+    : `<div class="hint" style="padding:4px 2px">针对这道题的疑惑直接提问，AI 会结合本题选项和你的作答精简解答。</div>`;
+  box.innerHTML = `<div class="chat-box">
+    <div class="chat-head">
+      <span>追问 AI · 针对本题</span>
+      ${logs.length ? `<button class="mini-btn" onclick="clearFollowChat()">清空对话</button>` : ""}
+    </div>
     <div class="chat-log" id="followChatLog">${msgsHtml}</div>
     <div class="chat-chips">
       <button class="mini-btn" onclick="sendFollowChat('为什么不能选我刚才选的选项？')">为什么不选我的选项？</button>
@@ -3248,6 +3325,7 @@ async function sendFollowChat(preset){
   const logs = db.aiChats[cur.i] = db.aiChats[cur.i] || [];
   logs.push({role:"user", content:text});
   _followBusy = true;
+  followOpenForId = cur.i;
   renderFollowChat();
 
   const isJudge = cur.t === "judge";
@@ -3266,7 +3344,7 @@ async function sendFollowChat(preset){
         model: c.model || "gpt-4o-mini",
         temperature: 0.3,
         messages: [
-          {role:"system", content:`你是深圳教师招聘考试名师，正在一对一解答考生的即时追问。请紧扣当前题目与考生疑问简明作答，直接讲清原理、区分点或记忆方法，不要客套寒暄。\n\n当前题目：\n${cur.m ? "材料：" + cur.m + "\n" : ""}${cur.q}\n选项：\n${optLines}\n正确答案：${ansText(cur)}\n考生所选：${userPickedTxt}\n当前解析：${cur.e || "无"}`},
+          {role:"system", content:`你是深圳教师招聘考试名师，正在一对一解答考生的即时追问。请紧扣当前题目与考生疑问简明作答，直接讲清原理、区分点或记忆方法，不要客套寒暄。\n输出格式要求：禁止使用 Markdown 符号（不要出现 **、###、---、代码块等符号），请用简练分段和「1. 2. 3.」分点直接作答，重点词可用「」括出，便于手机端阅读。\n\n当前题目：\n${cur.m ? "材料：" + cur.m + "\n" : ""}${cur.q}\n选项：\n${optLines}\n正确答案：${ansText(cur)}\n考生所选：${userPickedTxt}\n当前解析：${cur.e || "无"}`},
           ...logs.slice(-8)
         ]
       })
@@ -3457,8 +3535,13 @@ async function explainWithAI(forceRefresh){
   if(!box || !cur) return;
   db.optExps = db.optExps || {};
   if(!forceRefresh && db.optExps[cur.i]){
+    optExpOpenForId = cur.i;
     box.innerHTML = renderOptExpHtml(cur, dispOrder, db.optExps[cur.i]);
+    box.dataset.qid = cur.i;
+    box.dataset.src = db.optExps[cur.i].source || "local";
     box.style.display = "block";
+    const lbtn = document.getElementById("localExpBtn");
+    if(lbtn) lbtn.textContent = "收起分项";
     return;
   }
   if(!hasAiApi()){
@@ -3510,7 +3593,11 @@ async function explainWithAI(forceRefresh){
     if(res.ok && cur && cur.i === qidAtStart){
       const data = await res.json();
       const raw = (data.choices?.[0]?.message?.content || "").replace(/```json|```/gi, "").trim();
-      const parsed = JSON.parse(raw);
+      let parsed = null;
+      try{ parsed = JSON.parse(raw); }catch(_){
+        const m = raw.match(/\{[\s\S]*\}/);
+        if(m) parsed = JSON.parse(m[0]);
+      }
       if(parsed && Array.isArray(parsed.options) && parsed.options.length >= dispOrder.length){
         const mapped = {};
         dispOrder.forEach((orig, k) => { mapped[orig] = parsed.options[k]; });
@@ -3524,13 +3611,16 @@ async function explainWithAI(forceRefresh){
           const topExp = document.getElementById("fbCoreExp");
           if(topExp) topExp.textContent = coreText;
         }
+        optExpOpenForId = cur.i;
         save();
         box.innerHTML = renderOptExpHtml(cur, dispOrder, db.optExps[cur.i]);
+        box.dataset.qid = cur.i;
+        box.dataset.src = "ai";
         box.style.display = "block";
         const lbtn = document.getElementById("localExpBtn");
         if(lbtn) lbtn.textContent = "收起分项";
         if(btn){ btn.disabled = false; btn.textContent = "AI 重新分析"; }
-        uiToast("AI 分析已写入本题解析，后续打开直接展示");
+        uiToast("AI 分析已完成，已自动展开分项分析");
         _aiAbort = null;
         return;
       }
@@ -3545,7 +3635,10 @@ async function explainWithAI(forceRefresh){
       db.optExps[cur.i] = buildLocalOptionBreakdown(cur, dispOrder);
       save();
     }
+    optExpOpenForId = cur.i;
     box.innerHTML = renderOptExpHtml(cur, dispOrder, db.optExps[cur.i]);
+    box.dataset.qid = cur.i;
+    box.dataset.src = db.optExps[cur.i].source || "local";
     box.style.display = "block";
     const lbtn = document.getElementById("localExpBtn");
     if(lbtn) lbtn.textContent = "收起分项";
@@ -3688,7 +3781,7 @@ async function sendAnalysisChat(preset){
 - 总已练题数：${Object.keys(db.records).length} / ${ALLQ.length}，已掌握：${ALLQ.filter(q=>isMastered(q.i)).length}
 - 今日(${t})已答：${h.answered}题，今日新题：${newDoneToday()}/${dailyNewLimit()}，待复习到期错题：${dueReviewList().length}题
 - 考点薄弱排行：${weakStr}
-- 高频错题样本：\n${worstStr}`;
+- 高频错题样本：\n${worstStr}\n\n输出格式要求：禁止使用 Markdown 符号（不要出现 **、###、---、代码块等符号），请用简练分段和「1. 2. 3.」分点直接作答，重点词可用「」括出，便于手机端阅读。`;
 
   try{
     const c = aiCfg();
@@ -3784,9 +3877,11 @@ function renderAnalysis(){
           ${(db.analysisChat && db.analysisChat.length) ? `<button class="mini-btn" onclick="clearAnalysisChat()">清空</button>` : ""}
         </div>
       </div>
-      <div id="analysisChatBox" style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin:8px 0">
+      <div id="analysisChatBox" class="chat-log" style="margin:8px 0">
         ${(db.analysisChat && db.analysisChat.length)
-          ? db.analysisChat.map(m => `<div style="align-self:${m.role==="user"?"flex-end":"flex-start"};max-width:88%;padding:8px 11px;border-radius:10px;font-size:13.5px;line-height:1.55;white-space:pre-wrap;background:${m.role==="user"?"var(--accent)":"#fff"};color:${m.role==="user"?"#fff":"var(--ink)"};border:1px solid var(--line)">${esc(m.content)}</div>`).join("")
+          ? db.analysisChat.map(m => m.role === "user"
+              ? `<div class="chat-msg user">${esc(m.content)}</div>`
+              : `<div class="chat-msg ai">${fmtAiText(m.content)}</div>`).join("")
           : '<div style="font-size:13px;color:var(--sub);line-height:1.6">你可以直接结合当前刷题数据向我提问，例如：<br>• 我目前最该优先补哪几个考点？<br>• 帮我拆解今天反复错的题型原因<br>• 结合剩余备考时间给我排个3天复习计划</div>'}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
