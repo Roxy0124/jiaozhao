@@ -314,21 +314,50 @@ body.dark .chat-inp-row input{background:#2A201B;border-color:#544339;color:var(
 
 /* 夜间护眼模式 */
 html.dark,body.dark{
-  --paper:#1C1614; --card:#3D2E27; --ink:#F7EFE9; --sub:#B3A196;
-  --line:#544339; --green:#60A5FA; --green-soft:#3D261E;
-  --red:#F87171; --red-soft:#451A1A; --gold:#818CF8;
+  --paper:#181311; --card:#261E1A; --ink:#F2EAE1; --sub:#C2B3A6;
+  --line:#45372F; --green:#E28558; --green-soft:#34261E;
+  --gold:#E0AC6E; --red:#F08070; --red-soft:#47221E;
 }
-body.dark .opt{background:#1C1614;color:var(--ink)}
-body.dark .opt b{background:#544339;color:#DFCFC4}
-body.dark .opt.right{background:#064E3B;color:#A7F3D0;border-color:#10B981}
-body.dark .opt.wrong{background:#450A0A;color:#FECACA;border-color:#EF4444}
-body.dark .mat, body.dark .bubble, body.dark .ai-card, body.dark .ai-trap-box, body.dark .hint-banner{background:#1C1614;border-color:#544339;color:var(--ink)}
-body.dark .tag, body.dark .pill.n{background:#544339;color:#DFCFC4}
-body.dark .search, body.dark .codetext, body.dark .note textarea, body.dark .ai-sel, body.dark .kpi, body.dark .tab{background:#1C1614;color:var(--ink);border-color:var(--line)}
-body.dark .tab.on{background:var(--green);color:#1C1614;border-color:var(--green)}
-body.dark .grp.l1, body.dark .grp{background:#3D2E27}
+body.dark .opt{background:#1C1614;color:var(--ink);border-color:var(--line)}
+body.dark .opt:hover:not(:disabled){background:#2F2520;border-color:#785D4E}
+body.dark .opt b{background:#45372F;color:#EAE0D6}
+body.dark .opt.right{background:#10392D;color:#B7F4D8;border-color:#20B486}
+body.dark .opt.wrong{background:#4A1919;color:#FFD0D0;border-color:#E06060}
+body.dark .opt.elim{background:#1C1614;border-color:#382C26;color:#8D7E73;opacity:.7}
+body.dark .opt.elim b{background:#382C26;color:#8D7E73}
+body.dark .opt.judge b{background:#3A2C24;color:#EAE0D6}
+body.dark .opt .mk{border-color:#6B5A4F;background:#1C1614}
+body.dark .btn.ghost:hover:not(:disabled){background:#342A24;border-color:#6B5A4F}
+body.dark .home-tools button{color:var(--ink)}
+body.dark .home-tools button:hover{background:#342A24;color:var(--green)}
+body.dark .mat, body.dark .bubble, body.dark .ai-card, body.dark .ai-trap-box, body.dark .hint-banner{background:#1F1815;border-color:var(--line);color:var(--ink)}
+body.dark .exp, body.dark .ai-body, body.dark .detail, body.dark .note-row .mine{color:#EAE0D6}
+body.dark .ai-list, body.dark .detail .line, body.dark .uimodal-box p{color:#C8B9AC}
+body.dark .detail .his, body.dark .qrow .id{color:#9C8C7E}
+body.dark .tip-line{color:#F2AD6E}
+body.dark .verdict.ok, body.dark .wp.g, body.dark .sum-list .ok{color:#5CD6A0}
+body.dark .wp.m{color:#F5B951}
+body.dark .tag, body.dark .pill.n{background:#3D3029;color:#E5D9CE}
+body.dark .tag.star, body.dark .pill.s, body.dark .row .st.mid{background:#4A3617;color:#FCD38D}
+body.dark .pill.g, body.dark .row .st.ok, body.dark .cloudline.ok{background:#12382B;color:#7AE6B8}
+body.dark .cloudline{background:#3A2E27;color:#D6C7BA}
+body.dark .cloudline.busy{background:#3E2A20;color:#F0A37E}
+body.dark .cloudline.err{background:#4A1F1C;color:#FFABA0}
+body.dark .ai-badge{background:#473022;color:#F4B27D}
+body.dark .kbd{background:#3A2E27;color:#E5D9CE;border-color:var(--line)}
+body.dark .bar, body.dark .meter{background:#382C26}
+body.dark .search, body.dark .codetext, body.dark .note textarea, body.dark .ai-sel, body.dark .kpi, body.dark .tab, body.dark .ai-inp{background:#1C1614;color:var(--ink);border-color:var(--line)}
+body.dark .search:focus, body.dark .note textarea:focus{background:#241C18;color:var(--ink);border-color:var(--green)}
+body.dark .tab.on{background:var(--green);color:#181311;border-color:var(--green);font-weight:700}
+body.dark .grp.l1, body.dark .grp{background:#261E1A;border-color:var(--line)}
+body.dark .grp > summary{color:var(--ink)}
+body.dark .qrow{color:var(--ink);border-color:var(--line)}
 body.dark .btn.gold{background:#3B281E;color:#F4D2BC;border-color:#B85620}
 body.dark .backup-banner{background:#3D261E;border-color:#B85620;color:#F7DFD2}
+body.dark .voice-btn{background:#261E1A;color:var(--ink);border-color:var(--line)}
+body.dark .voice-btn.rec{background:#4A1F1C;color:#FFABA0;border-color:#E06060}
+body.dark .mod-pill{background:#261E1A;color:var(--sub);border-color:var(--line)}
+body.dark .mod-pill.on{background:var(--green);color:#181311;border-color:var(--green)}
 body.font-sm .stem{font-size:16px}
 body.font-sm .opt{font-size:14px}
 body.font-lg .stem{font-size:20px}
@@ -2960,13 +2989,44 @@ async function sbReadErr(res){
   if(res.status === 401 && !msg.includes("(")) msg += "（Key 无效或不是 anon/publishable key）";
   return msg;
 }
+async function sbFetchWithRetry(url, opts, retries=1){
+  let lastErr;
+  for(let attempt=0; attempt<=retries; attempt++){
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try{
+      const res = await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+      clearTimeout(timer);
+      return res;
+    }catch(e){
+      clearTimeout(timer);
+      lastErr = e;
+      if(attempt < retries && !opts.keepalive){
+        await new Promise(r => setTimeout(r, 500));
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw lastErr;
+}
+function sbFriendlyErr(e){
+  const msg = (e && e.message) ? e.message : String(e || "未知错误");
+  if(e && e.name === "AbortError") return "连接超时（请检查网络或代理）";
+  if(/failed to fetch|networkerror|load failed/i.test(msg)){
+    if(typeof navigator !== "undefined" && navigator.onLine === false) return "当前处于离线状态";
+    return "网络连接失败（请检查 Supabase URL 是否为 https://xxx.supabase.co，或排查代理/防火墙）";
+  }
+  return msg;
+}
 async function sbPull(silent){
   if(!sbReady()) return;
   const c = sbCfg();
+  const baseUrl = normalizeSbUrl(c.url);
   const room = encodeURIComponent(c.room || "shicuo_default");
   setSbStatus("busy");
   try{
-    const res = await fetch(`${c.url}/rest/v1/shicuo_sync?sync_key=eq.${room}&select=payload,updated_at`, {
+    const res = await sbFetchWithRetry(`${baseUrl}/rest/v1/shicuo_sync?sync_key=eq.${room}&select=payload,updated_at`, {
       headers: sbHeaders(c.key),
       cache: "no-store"
     });
@@ -2977,33 +3037,43 @@ async function sbPull(silent){
       c.lastSync = new Date().toLocaleTimeString();
       save(true);
       setSbStatus("ok", "已实时同步 " + c.lastSync);
-      if(changed && !silent) uiToast("已从 Supabase 合并最新进度", "ok");
+      if(changed){
+        const ae = document.activeElement;
+        const typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA");
+        if(view !== "sync" && !typing) render();
+        if(!silent) uiToast("已从 Supabase 合并最新进度", "ok");
+      }
     }else{
       setSbStatus("ok", "云端暂无存档，可点立即同步");
     }
   }catch(e){
-    setSbStatus("err", "拉取失败：" + e.message);
-    if(!silent) uiToast("Supabase 拉取失败：" + e.message, "err");
+    const msg = sbFriendlyErr(e);
+    setSbStatus("err", "拉取失败：" + msg);
+    if(!silent) uiToast("Supabase 拉取失败：" + msg, "err");
   }
 }
-async function sbPush(silent){
+async function sbPush(silent, isUnload){
   if(!sbReady()) return;
   const c = sbCfg();
+  const baseUrl = normalizeSbUrl(c.url);
   setSbStatus("busy");
   try{
     const payload = packPayload();
-    const res = await fetch(`${c.url}/rest/v1/shicuo_sync?on_conflict=sync_key`, {
+    const bodyStr = JSON.stringify({
+      sync_key: c.room || "shicuo_default",
+      payload,
+      updated_at: new Date().toISOString()
+    });
+    // 浏览器对 fetch({keepalive:true}) 有严格的 64KB 请求体上限，超限会直接抛出 Failed to fetch
+    const useKeepalive = !!(isUnload && bodyStr.length < 60000);
+    const res = await sbFetchWithRetry(`${baseUrl}/rest/v1/shicuo_sync?on_conflict=sync_key`, {
       method: "POST",
       headers: sbHeaders(c.key, {
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates,return=minimal"
       }),
-      keepalive: true,
-      body: JSON.stringify({
-        sync_key: c.room || "shicuo_default",
-        payload,
-        updated_at: new Date().toISOString()
-      })
+      keepalive: useKeepalive,
+      body: bodyStr
     });
     if(!res.ok) throw new Error(await sbReadErr(res));
     _lastSbPushAt = Date.now();
@@ -3012,17 +3082,19 @@ async function sbPush(silent){
     setSbStatus("ok", "已实时同步 " + c.lastSync);
     if(!silent) uiToast("已备份到 Supabase", "ok");
   }catch(e){
-    setSbStatus("err", "上传失败：" + e.message);
-    if(!silent) uiToast("Supabase 上传失败：" + e.message, "err");
+    const msg = sbFriendlyErr(e);
+    setSbStatus("err", "上传失败：" + msg);
+    if(!silent) uiToast("Supabase 上传失败：" + msg, "err");
   }
 }
 function sbConnectRealtime(){
   if(!sbReady()) return;
   const c = sbCfg();
+  const baseUrl = normalizeSbUrl(c.url);
   try{
     if(sbWs){ sbWs.close(); sbWs = null; }
     if(sbHbTimer) clearInterval(sbHbTimer);
-    const wsUrl = c.url.replace(/^http/, "ws") + "/realtime/v1/websocket?apikey=" + encodeURIComponent(c.key) + "&vsn=1.0.0";
+    const wsUrl = baseUrl.replace(/^http/, "ws") + "/realtime/v1/websocket?apikey=" + encodeURIComponent(c.key) + "&vsn=1.0.0";
     const ws = new WebSocket(wsUrl);
     sbWs = ws;
     ws.onopen = () => {
@@ -3040,10 +3112,21 @@ function sbConnectRealtime(){
       try{
         const msg = JSON.parse(ev.data);
         const rec = msg.payload?.data?.record;
-        if(rec && rec.payload && rec.sync_key === (c.room || "shicuo_default") && (Date.now() - _lastSbPushAt > 2500)){
-          mergePayload(rec.payload, true);
-          c.lastSync = new Date().toLocaleTimeString();
-          setSbStatus("ok", "实时同步 " + c.lastSync);
+        const roomName = (c.room || "shicuo_default").trim();
+        if(rec && (!rec.sync_key || rec.sync_key === roomName) && (Date.now() - _lastSbPushAt > 2500)){
+          if(rec.payload){
+            const changed = mergePayload(rec.payload, true);
+            c.lastSync = new Date().toLocaleTimeString();
+            save(true);
+            setSbStatus("ok", "已实时同步 " + c.lastSync);
+            if(changed){
+              const ae = document.activeElement;
+              const typing = ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA");
+              if(view !== "sync" && !typing && view !== "quiz") render();
+            }
+          }else{
+            sbPull(true);
+          }
         }
       }catch(e){}
     };
@@ -3307,11 +3390,19 @@ async function gistPull(silent){
 function flushCloudSync(){
   if(typeof sbPushTimer !== "undefined" && sbPushTimer){
     clearTimeout(sbPushTimer); sbPushTimer = null;
-    if(sbReady()) sbPush(true);
+    if(sbReady()) sbPush(true, true);
   }
 }
 window.addEventListener("pagehide", flushCloudSync);
-document.addEventListener("visibilitychange", () => { if(document.visibilityState === "hidden") flushCloudSync(); });
+document.addEventListener("visibilitychange", () => {
+  if(document.visibilityState === "hidden"){
+    flushCloudSync();
+  }else if(document.visibilityState === "visible" && sbReady()){
+    sbPull(true).then(() => {
+      if(!sbWs || sbWs.readyState !== 1) sbConnectRealtime();
+    });
+  }
+});
 function cloudInit(){
   if(sbReady()){ sbPull(true).then(() => sbConnectRealtime()); }
   if(gistReady() && gistCfg().gistId) gistPull(true);
@@ -3514,10 +3605,10 @@ function showReport(txt, title){
     ov = document.createElement("div");
     ov.id = "rpOv";
     ov.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(12,20,40,.72);display:none;align-items:center;justify-content:center;padding:16px;z-index:99";
-    ov.innerHTML = '<div style="background:#fff;border-radius:16px;width:100%;max-width:640px;max-height:88vh;padding:16px;box-sizing:border-box;display:flex;flex-direction:column">'
+    ov.innerHTML = '<div style="background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:100%;max-width:640px;max-height:88vh;padding:16px;box-sizing:border-box;display:flex;flex-direction:column">'
       + '<div id="rpTitle" style="font-weight:700;font-size:16px;margin-bottom:6px"></div>'
-      + '<div style="font-size:13px;color:#5b6577;margin-bottom:10px;line-height:1.5">这段文字复制后，回到对话里发给我，我就能逐题核对、给解析、按薄弱点补题。</div>'
-      + '<textarea id="rptxt" readonly style="width:100%;flex:1;min-height:260px;font-size:13px;line-height:1.7;padding:10px;border:1px solid #d5dbe6;border-radius:10px;box-sizing:border-box;resize:none;background:#f7f9fc"></textarea>'
+      + '<div style="font-size:13px;color:var(--sub);margin-bottom:10px;line-height:1.5">这段文字复制后，回到对话里发给我，我就能逐题核对、给解析、按薄弱点补题。</div>'
+      + '<textarea id="rptxt" readonly style="width:100%;flex:1;min-height:260px;font-size:13px;line-height:1.7;padding:10px;border:1px solid var(--line);border-radius:10px;box-sizing:border-box;resize:none;background:var(--paper);color:var(--ink)"></textarea>'
       + '<div style="display:flex;gap:10px;margin-top:12px">'
       + '<button class="btn" id="rpCopy" style="flex:1">复制这段文字</button>'
       + '<button class="btn ghost" id="rpClose">关掉</button></div></div>';
@@ -3574,99 +3665,193 @@ let aiTargetTopic = "auto";
 let aiTargetLv = "自适应";
 let aiTargetCount = 10;
 
-function buildLocalAiDiag(){
-  const done = Object.keys(db.records).length;
+function gatherAiDiagContext(){
+  const t = todayStr();
+  const h = db.history[t] || {answered:0, correct:0, newIds:[]};
   const all = kStats();
-  const weak = all.filter(s => s.acc < 80 || s.score >= 24).sort((a,b) => a.acc - b.acc);
-  let seen = 0, right = 0, highWrong = 0, baseWrong = 0, multiWrong = 0;
-  ALLQ.forEach(q => {
-    const r = db.records[q.i];
-    if(!r) return;
-    seen += r.seen; right += r.right;
+  const done = Object.keys(db.records).length;
+  const mastered = ALLQ.filter(q => isMastered(q.i)).length;
+  let seen = 0, ok = 0, multiWrong = 0, baseWrong = 0, highWrong = 0;
+  Object.keys(db.records).forEach(id => {
+    const r = db.records[id], q = QMAP[id];
+    if(!q || !r) return;
+    seen += (r.ok || 0) + (r.wrong || 0);
+    ok += (r.ok || 0);
     if(r.wrong > 0){
+      if(q.t === "multi") multiWrong += r.wrong;
       if(lvOf(q) === 3) highWrong += r.wrong;
       else baseWrong += r.wrong;
-      if(q.t === "multi") multiWrong += r.wrong;
     }
   });
-  const acc = seen ? Math.round(right / seen * 100) : 0;
+  const acc = seen ? Math.round(ok / seen * 100) : 0;
+  const activeDays = Object.keys(db.history || {}).filter(d => (db.history[d]?.answered || 0) > 0).length;
+  const todayNew = Array.isArray(h.newIds) ? h.newIds.length : 0;
+  const todayAcc = h.answered ? Math.round((h.correct || 0) / h.answered * 100) : 0;
 
-  if(done === 0){
+  const modDefs = [
+    {name:"学科", fn: q => q.c === "语"},
+    {name:"教综", fn: q => q.c === "教"},
+    {name:"行测", fn: q => q.c === "行测"},
+    {name:"时政", fn: q => q.c === "时政"}
+  ];
+  const modStats = modDefs.map(m => {
+    let mSeen = 0, mOk = 0, mDone = 0;
+    ALLQ.forEach(q => {
+      if(!m.fn(q)) return;
+      const r = db.records[q.i];
+      if(r){
+        mDone++;
+        mSeen += (r.ok || 0) + (r.wrong || 0);
+        mOk += (r.ok || 0);
+      }
+    });
+    return {name:m.name, done:mDone, acc: mSeen ? Math.round(mOk / mSeen * 100) : null, seen:mSeen};
+  }).filter(m => m.done > 0);
+
+  const mbAll = ALLQ.filter(isMistakeBook);
+  const mbDone = mbAll.filter(q => db.records[q.i]).length;
+  const mbMastered = mbAll.filter(q => isMastered(q.i)).length;
+
+  const weak = all.filter(s => s.acc < 80 || s.wrongTotal >= 2).slice(0, 5);
+  const strong = all.filter(s => s.n >= 3 && s.acc >= 85).sort((a,b) => b.acc - a.acc || b.n - a.n).slice(0, 3);
+  const worstQs = ALLQ.filter(q => (db.records[q.i]?.wrong || 0) > 0)
+    .sort((a,b) => (db.records[b.i].wrong - db.records[a.i].wrong))
+    .slice(0, 5)
+    .map(q => {
+      const r = db.records[q.i];
+      const hist = r.history || [];
+      const lastW = [...hist].reverse().find(x => !x.ok);
+      return {
+        id: q.i, k: kName(q), wrong: r.wrong,
+        q: q.q.slice(0, 48),
+        myPick: lastW ? wrongPickText(lastW, q) : "",
+        right: ansText(q)
+      };
+    });
+  const dueN = dueReviewList().length;
+  const starPending = ALLQ.filter(q => (db.records[q.i]?.wrong >= 2) && !isMastered(q.i)).length;
+  return {done, seen, ok, acc, activeDays, todayNew, todayAns: h.answered||0, todayAcc, mastered, multiWrong, baseWrong, highWrong, modStats, mbTotal:mbAll.length, mbDone, mbMastered, weak, strong, worstQs, dueN, starPending};
+}
+
+function buildLocalAiDiag(){
+  const ctx = gatherAiDiagContext();
+  if(!ctx.done){
     return {
       time: new Date().toLocaleString("zh-CN"),
       source: "内置 AI 学情引擎",
-      status: "待建立基线",
-      summary: "你还没有作答记录。先回首页完成第 1 组（20 道教综+学科混排）或直接点击「AI 根据薄弱项出题」摸底，我就能立即定位你的薄弱考点。",
+      status: "准备就绪",
+      summary: "欢迎开启深圳校招备考！哪怕每天只专注刷完一组 20 题，积少成多也能很快把考点串起来。先从今天第一组开始，系统会一边记录你的作答习惯，一边把错题本和薄弱点优先排到前面。",
       weakTopics: [],
       tips: [
-        "建议先按默认节奏做完 1 组 20 题，建立各考点的初始正确率基线。",
-        "遇到拿不准的选项可以长按（或右键）划掉排除，答完后可用「AI 解析易混点」加深印象。",
-        "累计错 2 次的题会自动进入重点区，并按艾宾浩斯曲线 [0,1,2,4,7,15] 天自动安排复验。"
+        "第一周建议保持每天 1 组（2时政·2行测·6教综·10学科），先把错题本里的教综高频错题清一遍。",
+        "遇到数量关系或易混概念拿不准时，可以直接用题卡下的「问 AI」语音追问，当场弄懂比硬背更省力。",
+        "做完每组后顺手在题下记一句口诀或错因，复习时扫一眼就能立刻想起。"
       ]
     };
   }
 
-  let status = "稳步推进中";
-  if(acc >= 85 && done >= 20) status = "冲刺高分梯队";
-  else if(acc < 60) status = "基础亟待夯实";
+  let status = "稳步蓄力中";
+  if(ctx.acc >= 85 && ctx.done >= 30) status = "冲刺高分梯队";
+  else if(ctx.acc >= 75 && ctx.done >= 20) status = "状态很稳";
+  else if(ctx.acc < 60) status = "夯实基础期";
 
-  const topWeak = weak.slice(0, 3);
-  const weakStr = topWeak.map(w => `${w.k}（${w.acc}%）`).join("、");
-  let summary = `累计已练 ${done} 题（共作答 ${seen} 次），总体正确率 ${acc}%。`;
+  const parts = [];
+  if(ctx.todayAns > 0){
+    parts.push(`今天已经专注刷了 ${ctx.todayAns} 题（新题 ${ctx.todayNew} 道、今日正确率 ${ctx.todayAcc}%），累计打卡 ${ctx.activeDays} 天、练过 ${ctx.done} 题并彻底掌握 ${ctx.mastered} 题，这份坚持非常扎实。`);
+  }else{
+    parts.push(`你已经累计备考 ${ctx.activeDays} 天、练过 ${ctx.done} 题（总正确率 ${ctx.acc}%），其中 ${ctx.mastered} 题已经达到「已掌握」标准，每一步都在算数。`);
+  }
+
+  if(ctx.modStats.length >= 2){
+    const sortedMod = ctx.modStats.slice().sort((a,b) => (b.acc||0) - (a.acc||0));
+    const bestM = sortedMod[0], lowM = sortedMod[sortedMod.length - 1];
+    parts.push(`从各模块看，你在【${bestM.name}】表现最稳（正确率 ${bestM.acc}%），而【${lowM.name}】目前正确率偏低（${lowM.acc}%），是接下来最容易抢分的突破口。`);
+  }
+
+  if(ctx.strong.length){
+    parts.push(`尤其值得肯定的是【${ctx.strong.slice(0,2).map(s => `${s.k} ${s.acc}%`).join("、")}】已经形成稳定优势；`);
+  }
+  const topWeak = ctx.weak.slice(0, 3);
   if(topWeak.length){
-    summary += `当前失分最集中的考点是【${weakStr}】。`;
-    if(multiWrong >= 2){
-      summary += `其中多选题累计失分 ${multiWrong} 次，需特别注意漏选与干扰项辨析；`;
+    parts.push(`眼下真正拖慢总分的是【${topWeak.map(w => `${w.k}（${w.acc}%）`).join("、")}】。`);
+    if(ctx.multiWrong >= 3){
+      parts.push(`另外多选题累计丢分 ${ctx.multiWrong} 次，往往不是不会，而是漏选或被绝对化干扰项带偏。`);
     }
-    summary += baseWrong >= highWrong
-      ? `错题以基础/中档概念为主（错 ${baseWrong} 次 vs 拔高 ${highWrong} 次），建议先夯实核心概念定义与易混字词。`
-      : `拔高题失分较多（错 ${highWrong} 次），说明基础框架已稳，重点突破复杂情境与跨考点迁移。`;
-  } else {
-    summary += "目前已练各考点正确率均在 80% 以上，状态很稳！建议继续扩大题池覆盖率，或让 AI 针对重点难点出拔高巩固题。";
+  }else{
+    parts.push("目前已练考点的正确率都很稳，可以把精力往拔高题和模考节奏上倾斜。");
   }
 
   const tips = [];
-  if(topWeak.length){
-    tips.push(`立即靶向补强【${topWeak[0].k}】：在下方「AI 根据薄弱项智能出题」锁定该考点生成专练题，集中清零错误。`);
+  if(ctx.mbTotal > 0 && ctx.mbDone < ctx.mbTotal){
+    tips.push(`先把《错题本》啃下来：目前错题本已练 ${ctx.mbDone}/${ctx.mbTotal} 题（已掌握 ${ctx.mbMastered} 题），系统已自动把它们排在教综最前面，趁热清零最提分。`);
   }
-  tips.push(`结合艾宾浩斯复验节点：当前重点待清（错2次以上）共 ${ALLQ.filter(q => (db.records[q.i]?.wrong||0)>=2 && !isMastered(q.i)).length} 题，每天开练时系统会优先推送到期错题。`);
-  tips.push(`善用「我的笔记」与易混点拆解：把易混概念的记忆口诀顺手记在题卡下方，复盘效率最高。`);
+  if(topWeak.length){
+    const w0 = topWeak[0];
+    const extraHint = w0.k.includes("行测") || w0.k.includes("数量")
+      ? "做题时别急着硬算，先用 AI 解析拆出题型公式，套熟 3 道同类题就会豁然开朗。"
+      : "建议在下方选定该考点生成 10 道专练题，把易混选项并排对比记忆。";
+    tips.push(`重点攻坚【${w0.k}（当前 ${w0.acc}%）】：${extraHint}`);
+  }
+  if(ctx.worstQs.length){
+    const q0 = ctx.worstQs[0];
+    tips.push(`盯紧高频绊脚石：比如 ${q0.id}（${q0.k}，已错 ${q0.wrong} 次），下次遇到先圈题干关键词再看选项，别凭第一感觉秒选。`);
+  }
+  if(ctx.dueN > 0 || ctx.starPending > 0){
+    tips.push(`今日有 ${ctx.dueN} 道到期复习题、${ctx.starPending} 道重点待清错题，先用 10 分钟把复习清掉，记忆留存率比盲目刷大量新题高得多。`);
+  }
 
   return {
     time: new Date().toLocaleString("zh-CN"),
     source: "内置 AI 学情引擎",
     status,
-    summary,
+    summary: parts.join(""),
     weakTopics: topWeak.map(w => w.k),
-    tips
+    tips: tips.slice(0, 4)
   };
 }
 
 async function runAiDiagnosis(){
   aiDiagLoading = true;
   render();
-  const all = kStats();
-  if(hasAiApi() && Object.keys(db.records).length > 0){
+  const ctx = gatherAiDiagContext();
+  if(hasAiApi() && ctx.done > 0){
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 25000);
     try{
       const c = aiCfg();
       const base = c.baseUrl.trim().replace(/\/+$/, "");
       const payload = {
-        done: Object.keys(db.records).length,
-        weakTopics: all.slice(0, 8).map(s => ({k:s.k, acc:s.acc, n:s.n, wrong:s.wrongTotal})),
-        recentWrongs: ALLQ.filter(q => db.records[q.i]?.wrong > 0).slice(0, 8).map(q => ({id:q.i, k:kName(q), q:q.q.slice(0,45)}))
+        todayNew: ctx.todayNew,
+        todayAnswered: ctx.todayAns,
+        todayAcc: ctx.todayAcc,
+        activeDays: ctx.activeDays,
+        totalDone: ctx.done,
+        overallAcc: ctx.acc,
+        masteredCount: ctx.mastered,
+        mistakeBookProgress: `${ctx.mbDone}/${ctx.mbTotal}（已掌握${ctx.mbMastered}）`,
+        moduleBreakdown: ctx.modStats,
+        strongTopics: ctx.strong.map(s => ({k:s.k, acc:s.acc, n:s.n})),
+        weakTopics: ctx.weak.map(s => ({k:s.k, acc:s.acc, n:s.n, wrong:s.wrongTotal})),
+        multiChoiceWrongTimes: ctx.multiWrong,
+        baseWrongTimes: ctx.baseWrong,
+        highLvWrongTimes: ctx.highWrong,
+        dueReviewCount: ctx.dueN,
+        topMistakes: ctx.worstQs
       };
       const res = await fetch(base + "/chat/completions", {
         method: "POST",
+        signal: ctrl.signal,
         headers: {"Content-Type":"application/json", "Authorization":"Bearer " + c.apiKey.trim()},
         body: JSON.stringify({
           model: c.model || "gpt-4o-mini",
-          temperature: 0.4,
+          temperature: 0.65,
           messages: [
-            {role:"system", content:"你是教师招聘考试（教综+语文学科）资深AI教练。根据学情返回纯JSON（不要markdown标记）：{status:'4-8字状态',summary:'100字内精准归因',weakTopics:['最多3个薄弱考点'],tips:['3条具体提分建议']}"},
+            {role:"system", content:"你是一位温柔、细腻、懂深圳教师招聘考试（语文学科+教综+行测+时政）的资深备考教练。请像一直陪在考生身边的搭档一样，结合她的真实刷题数据输出纯JSON（不要markdown代码块）：\n{status:'4-8字温暖有力状态',summary:'180-260字学情总结：先真诚肯定她今天和累计的付出与强项模块，再温柔而精准地指出具体丢分模块/考点与错题习惯（比如多选漏选、具体哪类题反复错），不要套话',weakTopics:['最多3个最需要补的考点'],tips:['3条结合她当前错题本进度、具体薄弱考点和错题规律的暖心可落地建议']}\n要求：有温度、有共情、有具体数字和具体考点，拒绝空泛套话。"},
             {role:"user", content: JSON.stringify(payload)}
           ]
         })
       });
+      clearTimeout(timer);
       if(!res.ok) throw new Error("HTTP " + res.status);
       const data = await res.json();
       const raw = (data.choices?.[0]?.message?.content || "").replace(/```json|```/g, "").trim();
@@ -3683,6 +3868,7 @@ async function runAiDiagnosis(){
       save(); render(); uiToast("AI 深度学情诊断已更新", "ok");
       return;
     }catch(e){
+      clearTimeout(timer);
       uiToast("自定义大模型请求失败，已自动切回内置 AI 引擎");
     }
   }
@@ -4579,7 +4765,7 @@ function renderAnalysis(){
     </div>
 
     <!-- 学情 AI 对话顾问 -->
-    <div class="ai-card" style="background:#fbf8f2;border-color:var(--line)">
+    <div class="ai-card" style="background:var(--card);border-color:var(--line)">
       <div class="ai-head">
         <div class="ai-title">学情 AI 对话</div>
         <div style="display:flex;gap:6px;align-items:center">
@@ -4606,7 +4792,7 @@ function renderAnalysis(){
     </div>
 
     <!-- AI 根据薄弱项智能出题 -->
-    <div class="ai-card" style="background:#fffdf8;border-color:var(--line)">
+    <div class="ai-card" style="background:var(--card);border-color:var(--line)">
       <div class="ai-head">
         <div class="ai-title">薄弱项智能组卷</div>
         <span class="ai-badge">已扩充 ${(db.aiBank || []).length} 道新题</span>
