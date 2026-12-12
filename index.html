@@ -1394,7 +1394,7 @@ function buildGroupIds(size, modOverride){
     ...pBase.map(q => q.i)
   );
   if(out.length < size){
-    for(const q of [...subLit, ...subWy, ...subBase, ...jc, ...xc, ...sz]){
+    for(const q of [...subLit, ...subWy, ...subBase, ...jc, ...sz]){
       if(out.length >= size) break;
       if(!taken.has(q.i)){ out.push(q.i); taken.add(q.i); usedTopics.add(topicBucketKey(q)); }
     }
@@ -2860,7 +2860,7 @@ function mergePayload(data, keepSession){ ensureExtraBanksLoaded();
     const remAnsArr = Array.isArray(data.sess.answers) ? data.sess.answers : [];
     const remAnsSet = new Set(remAnsArr.map(a => a.id));
     const remUnfinished = data.sess.ids.some(id => !remAnsSet.has(id));
-    const remNotFinished = (data.sess.ts || 0) > (db.lastFinishedTs || 0) && remGlLen >= localGlLen && remUnfinished;
+    const remNotFinished = (data.sess.ts || 0) > (db.lastFinishedTs || 0) && remGl.length >= localGl.length && remUnfinished;
     if(remNotFinished){
       const curAns = (db.session && Array.isArray(db.session.answers)) ? db.session.answers.length : -1;
       const remAns = remAnsArr.length;
@@ -4655,7 +4655,7 @@ function renderAnalysis(){
     if(ctx){
       if(aiAnalysisChart){ aiAnalysisChart.destroy(); aiAnalysisChart = null; }
       const topShow = all.slice().sort((a,b) => a.acc - b.acc).slice(0, 8);
-      aiAnalysisChart = new Chart(ctx, {
+      aiAnalysisChart = new window.Chart(ctx, {
         type: "bar",
         data: {
           labels: topShow.map(s => s.k),
