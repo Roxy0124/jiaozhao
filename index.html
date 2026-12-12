@@ -257,9 +257,9 @@ html.dark .opt-exp-badge.no{background:rgba(217,113,95,.16);color:#E28C7D}
 .toast-item.ok{background:#059669}
 .toast-item.err{background:var(--red)}
 .toast-item button{margin-left:10px;background:none;border:1px solid rgba(255,255,255,.5);color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;cursor:pointer;pointer-events:auto}
-.uimodal-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);backdrop-filter:blur(2px);z-index:210;display:none;align-items:center;justify-content:center;padding:16px}
+.uimodal-bg{position:fixed;inset:0;background:rgba(15,23,42,.45);backdrop-filter:blur(2px);z-index:210;display:none;align-items:center;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch}
 .uimodal-bg.show{display:flex}
-.uimodal-box{background:var(--card);border:1px solid var(--line);border-radius:16px;max-width:420px;width:100%;padding:20px 22px;box-shadow:0 20px 44px rgba(15,23,42,.18)}
+.uimodal-box{background:var(--card);border:1px solid var(--line);border-radius:16px;max-width:420px;width:100%;margin:auto;max-height:90dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:20px 22px;box-shadow:0 20px 44px rgba(15,23,42,.18)}
 .uimodal-box h3{margin:0 0 8px;font-size:16.5px}
 .uimodal-box p{margin:0 0 16px;font-size:14px;line-height:1.7;color:#78665B}
 .uimodal-act{display:flex;justify-content:flex-end;gap:10px}
@@ -292,7 +292,7 @@ html.dark .opt-exp-badge.no{background:rgba(217,113,95,.16);color:#E28C7D}
 body.dark .row .id,body.dark .row .st{background:#1C1614}
 .chat-box{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:12px 14px}
 .chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12.5px;color:var(--sub);font-weight:600}
-.chat-log{max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:9px;margin-bottom:10px;padding-right:2px}
+.chat-log{max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:9px;margin-bottom:10px;padding-right:2px}
 .chat-msg{padding:9px 12px;border-radius:12px;font-size:13.5px;line-height:1.68;word-break:break-word}
 .chat-msg.user{align-self:flex-end;background:var(--green);color:#fff;max-width:86%;white-space:pre-wrap;border-bottom-right-radius:4px}
 .chat-msg.ai{align-self:flex-start;background:var(--card);border:1px solid var(--line);color:var(--ink);max-width:96%;border-bottom-left-radius:4px}
@@ -4291,51 +4291,59 @@ function renderReportModal(){
     ? _reportLogs.map(m => `<div class="chat-msg ${m.role === "user" ? "user" : "ai"}">${esc(m.content)}</div>`).join("")
     : `<div class="hint">请告诉 AI 这道题哪里不对（如答案有误、题干错漏、解析错误或题目过时），AI 会先核查是否真的出错，再决定修改或删除。</div>`;
   let propHtml = "";
+  let propActionHtml = "";
   if(_reportProposal && _reportProposal.hasError){
     if(_reportProposal.action === "edit" && _reportProposal.fixed){
       const fx = _reportProposal.fixed;
       const ansShow = Array.isArray(fx.a) ? fx.a.map(i => fx.o[i]).join("、") : (fx.o && fx.o[fx.a] ? fx.o[fx.a] : "");
-      propHtml = `<div class="ai-trap-box" style="margin:0 0 10px">
+      propHtml = `<div class="ai-trap-box" style="margin:0 0 8px">
         <div><strong>AI 核查确认有误，建议修改为：</strong></div>
         <div style="margin-top:4px">题干：${esc(fx.q || cur.q)}</div>
         ${Array.isArray(fx.o) ? `<div style="margin-top:4px">选项：${fx.o.map((x,i)=>"ABCDE"[i]+"."+esc(x)).join(" / ")}</div>` : ""}
         ${ansShow ? `<div style="margin-top:4px">答案：${esc(ansShow)}</div>` : ""}
         ${fx.e ? `<div style="margin-top:4px">解析：${esc(fx.e)}</div>` : ""}
-        <div style="margin-top:8px;display:flex;gap:8px">
-          <button class="btn" style="font-size:12.5px;padding:5px 12px" onclick="applyReportEdit()">确认应用修改</button>
-        </div>
+      </div>`;
+      propActionHtml = `<div style="display:flex;gap:8px;margin-bottom:8px;flex-shrink:0">
+        <button class="btn" style="flex:1;font-size:13.5px;padding:8px 12px" onclick="applyReportEdit()">确认应用修改</button>
       </div>`;
     }else if(_reportProposal.action === "delete"){
-      propHtml = `<div class="ai-trap-box" style="margin:0 0 10px">
+      propHtml = `<div class="ai-trap-box" style="margin:0 0 8px">
         <div><strong>AI 核查确认本题存在严重错误或已废止，建议删除本题。</strong></div>
-        <div style="margin-top:8px">
-          <button class="btn" style="background:var(--red);font-size:12.5px;padding:5px 12px" onclick="applyReportDelete()">确认删除本题</button>
-        </div>
+      </div>`;
+      propActionHtml = `<div style="display:flex;gap:8px;margin-bottom:8px;flex-shrink:0">
+        <button class="btn" style="flex:1;background:var(--red);border-color:var(--red);font-size:13.5px;padding:8px 12px" onclick="applyReportDelete()">确认删除本题</button>
       </div>`;
     }
   }
-  bg.innerHTML = `<div class="uimodal-box" style="max-width:480px">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-      <h3 style="margin:0">题目报错与核查 · ${esc(cur.i)}</h3>
-      <button class="mini-btn" onclick="closeReportModal()">关闭</button>
+  bg.innerHTML = `<div class="uimodal-box" style="max-width:480px;max-height:88dvh;display:flex;flex-direction:column;overflow:hidden;padding:16px 18px">
+    <div style="flex-shrink:0">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <h3 style="margin:0">题目报错与核查 · ${esc(cur.i)}</h3>
+        <button class="mini-btn" onclick="closeReportModal()">关闭</button>
+      </div>
+      <div style="font-size:12.5px;color:var(--sub);margin-bottom:8px;max-height:42px;overflow:hidden">${esc(cur.q)}</div>
     </div>
-    <div style="font-size:12.5px;color:var(--sub);margin-bottom:8px;max-height:54px;overflow:hidden">${esc(cur.q)}</div>
-    <div class="chat-log" id="reportChatLog" style="max-height:200px;background:var(--paper);padding:10px;border-radius:10px;border:1px solid var(--line)">${msgsHtml}</div>
-    ${propHtml}
-    <div class="chat-chips">
-      <button class="mini-btn" onclick="sendReportChat('我认为这道题答案有误，请核查')">答案有误</button>
-      <button class="mini-btn" onclick="sendReportChat('题干或选项表述有错误，请核查')">题干/选项有误</button>
-      <button class="mini-btn" onclick="sendReportChat('解析与题目不符或过时，请核查')">解析不准确</button>
-      <button class="mini-btn" onclick="sendReportChat('这道题存在硬伤或重复过时，请核查是否应删除')">建议删除</button>
+    <div id="reportScrollBody" style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-right:2px;margin-bottom:8px">
+      <div class="chat-log" id="reportChatLog" style="max-height:none;overflow-y:visible;background:var(--paper);padding:10px;border-radius:10px;border:1px solid var(--line);margin-bottom:8px">${msgsHtml}</div>
+      ${propHtml}
     </div>
-    <div class="chat-inp-row">
-      <input id="reportChatInp" placeholder="说明哪里错了（支持语音）…" onkeydown="if(event.key==='Enter'){event.preventDefault();sendReportChat();}">
-      <button type="button" class="voice-btn" id="reportVoiceBtn" onclick="toggleVoiceInput('reportChatInp','reportVoiceBtn')" title="语音输入">🎤</button>
-      <button class="btn" style="padding:7px 14px;font-size:13px" onclick="sendReportChat()" ${_reportBusy ? "disabled" : ""}>${_reportBusy ? "核查中…" : "发送"}</button>
+    <div style="flex-shrink:0">
+      ${propActionHtml}
+      <div class="chat-chips">
+        <button class="mini-btn" onclick="sendReportChat('我认为这道题答案有误，请核查')">答案有误</button>
+        <button class="mini-btn" onclick="sendReportChat('题干或选项表述有错误，请核查')">题干/选项有误</button>
+        <button class="mini-btn" onclick="sendReportChat('解析与题目不符或过时，请核查')">解析不准确</button>
+        <button class="mini-btn" onclick="sendReportChat('这道题存在硬伤或重复过时，请核查是否应删除')">建议删除</button>
+      </div>
+      <div class="chat-inp-row">
+        <input id="reportChatInp" placeholder="说明哪里错了（支持语音）…" onkeydown="if(event.key==='Enter'){event.preventDefault();sendReportChat();}">
+        <button type="button" class="voice-btn" id="reportVoiceBtn" onclick="toggleVoiceInput('reportChatInp','reportVoiceBtn')" title="语音输入">🎤</button>
+        <button class="btn" style="padding:7px 14px;font-size:13px" onclick="sendReportChat()" ${_reportBusy ? "disabled" : ""}>${_reportBusy ? "核查中…" : "发送"}</button>
+      </div>
     </div>
   </div>`;
-  const logEl = document.getElementById("reportChatLog");
-  if(logEl) logEl.scrollTop = logEl.scrollHeight;
+  const scrollEl = document.getElementById("reportScrollBody");
+  if(scrollEl && !_reportProposal) scrollEl.scrollTop = scrollEl.scrollHeight;
 }
 async function sendReportChat(preset){
   if(_reportBusy || !cur) return;
