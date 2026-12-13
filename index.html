@@ -5368,8 +5368,11 @@ try{
   const v = document.getElementById("view");
   if(v) v.innerHTML = `<div class="card"><h3>页面初始化失败</h3><p class="exp">请刷新页面或改用系统浏览器（Safari / Chrome）打开。错误信息：${String(err && err.message || err)}</p></div>`;
 }
-const _idle = window.requestIdleCallback || (fn => setTimeout(fn, 600));
-_idle(() => { try{ ensureExtraBanksReady(); }catch(e){} }, {timeout: 1500});
+if(typeof window.requestIdleCallback === "function"){
+  window.requestIdleCallback(() => { try{ ensureExtraBanksReady(); }catch(e){} }, {timeout: 1500});
+}else{
+  setTimeout(() => { try{ ensureExtraBanksReady(); }catch(e){} }, 400);
+}
 setTimeout(() => { try{ cloudInit(); }catch(e){} }, 700);
 
 const APP_ICON_URI = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%239E6B3B'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='32' font-family='PingFang SC,sans-serif' font-weight='bold' fill='%23FAF6EE'%3E拾%3C/text%3E%3C/svg%3E";
