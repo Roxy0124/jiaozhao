@@ -629,6 +629,12 @@ async function decompressGzB64(b64){
   if(typeof DecompressionStream !== "function"){
     throw new Error("当前浏览器内核版本过低，请使用系统 Safari / Chrome 浏览器打开");
   }
+  try{
+    const res = await fetch("data:application/octet-stream;base64," + b64);
+    if(res.ok && res.body){
+      return await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).text();
+    }
+  }catch(_){}
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -682,7 +688,7 @@ function ensureExtraBanksReady(){
   _extraReadyPromise = (async () => {
     for(const k of ["zj", "xl", "jy", "sm"]){
       await loadOneExtraBankAsync(k);
-      await new Promise(r => setTimeout(r, 0)); // 让出主线程，保持手机端丝滑响应
+      await new Promise(r => setTimeout(r, 40)); // 让出主线程给触摸与渲染帧，保持手机端丝滑响应
     }
     _extraLoaded = true;
     try{ renderStats(); }catch(e){}
@@ -876,7 +882,18 @@ function dismissBackupBanner(){
   })(0);
 }
 function dueReviewCount(){
-  return dueReviewList().length;
+  const t = todayStr();
+  const todayIds = new Set((db.history[t] && db.history[t].ids) || []);
+  let cnt = 0;
+  const recs = db.records || {};
+  for(const id in recs){
+    if(todayIds.has(id)) continue;
+    const r = recs[id];
+    if(r && ((r.wrong || 0) > 0 || (QMAP[id] && (QMAP[id].star || QMAP[id].t === "star"))) && r.stage < db.cfg.stages.length && r.due && diffDays(r.due, t) >= 0){
+      if(QMAP[id] || !_extraLoaded) cnt++;
+    }
+  }
+  return cnt;
 }
 
 function uiToast(msg, kind){
@@ -1485,7 +1502,7 @@ function renderStats(){
   const h = db.history[t] || {answered:0,correct:0};
   const newDone = newDoneToday();
   const newGoal = dailyNewLimit();
-  const dueN = dueReviewList().length;
+  const dueN = dueReviewCount();
   const rate = h.answered ? Math.round(h.correct/h.answered*100) : 0;
   const seen = Object.keys(db.records).length;
   statsEl.textContent = `今日新题 ${newDone}/${newGoal} · 待复习 ${dueN} · 正确率 ${rate}% · 题池 ${seen}/${_extraLoaded ? ALLQ.length : (ALLQ.length + 6728)}`;
@@ -1565,7 +1582,7 @@ function renderHome(){
       totalSess = db.session.ids.length;
     }
   }
-  const dueN = dueReviewList().length;
+  const dueN = dueReviewCount();
   const newDone = newDoneToday();
   const newLim = dailyNewLimit();
   const reachedGoal = !going && newDone >= newLim;
@@ -1591,7 +1608,7 @@ function renderHome(){
           : pickOne(["喵～今天先来一组热身吧", "慢慢来，一组二十道", "我在这儿等你，开始吧"]))));
 
   const chosen = homePose();
-  const mascot = `<img class="cat cat-${chosen.k}" src="${chosen.url}" onerror="catImgErr(this)" alt="吉祥物小猫" loading="eager">`;
+  const mascot = `<img class="cat cat-${chosen.k}" src="${chosen.url}" onerror="catImgErr(this)" alt="吉祥物小猫" loading="eager" decoding="async">`;
   const backupHtml = needsBackupReminder()
     ? `<div class="backup-banner"><span>你已新增不少刷题记录，建议导出一份备份防丢失</span><div style="display:flex;gap:8px"><button class="btn" style="font-size:12.5px;padding:4px 11px" onclick="exportData()">立即备份</button><button class="mini-btn" onclick="dismissBackupBanner()">稍后</button></div></div>`
     : "";
@@ -1643,13 +1660,24 @@ function startDueReview(){
   if(!_extraLoaded){ withExtraBanks(() => startDueReview()); return; }
   ensureToday();
   const due = dueReviewList();
-  if(!due.length){ uiToast("当前暂无到期的复习题", "ok"); return; }
+  if(!due.length){
+    uiToast("当前暂无到期的复习题，已为你切换新题", "ok");
+    render();
+    return;
+  }
   const size = db.cfg.groupSize || 20;
   const ids = due.slice(0, size).map(q => q.i);
-  db.session = { ids, idx: 0, answers: [], ts: Date.now(), isReviewOnly: true };
+  const sess = { ids, idx: 0, answers: [], ts: Date.now(), isReviewOnly: true };
+  db.session = sess;
+  groupAnswers = sess.answers;
   curIdx = 0;
+  cur = QMAP[ids[0]];
+  answered = false;
+  picked = null;
   view = "quiz";
-  save();
+  save(true);
+  if(typeof sbReady === "function" && sbReady()){ clearTimeout(sbPushTimer); sbPush(true); }
+  else if(typeof schedulePush === "function"){ schedulePush(); }
   render();
 }
 function addExtraGroup(){
@@ -1674,7 +1702,7 @@ function startGroup(forceExtra){ if(!_extraLoaded){ withExtraBanks(() => startGr
   let createdNewSess = false;
   if(!resumable){
     db.session = null;
-    const dueN = dueReviewList().length;
+    const dueN = dueReviewCount();
     if(!forceExtra && newDoneToday() >= dailyNewLimit()){
       uiConfirm("今日新题已达标", `今天已完成 ${newDoneToday()} 道新题，要再加一组（+${size} 题）吗？`, () => addExtraGroup());
       return;
@@ -2814,7 +2842,7 @@ function mergePayload(data, keepSession){
     const a = data.r[id];
     const cur = db.records[id];
     const next = {stage:a[0], due:a[1] || null, wrong:a[2], right:a[3], seen:a[4], last:a[5], wrongAnswers:(cur&&cur.wrongAnswers)||[]};
-    if(!cur || (next.seen||0) > (cur.seen||0)) changed = true;
+    if(!cur || (next.seen||0) > (cur.seen||0) || next.due !== cur.due || next.stage !== cur.stage || (next.wrong||0) !== (cur.wrong||0)) changed = true;
     if(!cur || (next.seen||0) >= (cur.seen||0)){
       next.wrongAnswers = ((cur&&cur.wrongAnswers)||[]).concat(next.wrongAnswers)
         .filter((v,i,arr)=>arr.findIndex(x=>x.d===v.d&&x.pick===v.pick)===i);
@@ -3800,7 +3828,7 @@ function gatherAiDiagContext(){
         right: ansText(q)
       };
     });
-  const dueN = dueReviewList().length;
+  const dueN = dueReviewCount();
   const starPending = ALLQ.filter(q => (db.records[q.i]?.wrong >= 2) && !isMastered(q.i)).length;
   return {done, seen, ok, acc, activeDays, todayNew, todayAns: h.answered||0, todayAcc, mastered, multiWrong, baseWrong, highWrong, modStats, mbTotal:mbAll.length, mbDone, mbMastered, weak, strong, worstQs, dueN, starPending};
 }
@@ -4810,7 +4838,7 @@ function renderAnalysis(){
   const allAcc = allTotal ? Math.round(allRight / allTotal * 100) + "%" : "—";
   const todayNew = Array.isArray(h.newIds) ? h.newIds.length : 0;
   const todayAcc = h.answered ? Math.round((h.correct || 0) / h.answered * 100) + "%" : "—";
-  const dueN = dueReviewList().length;
+  const dueN = dueReviewCount();
   const all = kStats();
   const weak = all.filter(s => s.score >= 24).slice(0, 5);
   const diag = db.aiDiag || buildLocalAiDiag();
@@ -5368,12 +5396,23 @@ try{
   const v = document.getElementById("view");
   if(v) v.innerHTML = `<div class="card"><h3>页面初始化失败</h3><p class="exp">请刷新页面或改用系统浏览器（Safari / Chrome）打开。错误信息：${String(err && err.message || err)}</p></div>`;
 }
-if(typeof window.requestIdleCallback === "function"){
-  window.requestIdleCallback(() => { try{ ensureExtraBanksReady(); }catch(e){} }, {timeout: 1500});
-}else{
-  setTimeout(() => { try{ ensureExtraBanksReady(); }catch(e){} }, 400);
+let _cloudInited = false;
+function runCloudInitOnce(){
+  if(_cloudInited) return;
+  _cloudInited = true;
+  try{ cloudInit(); }catch(e){}
 }
-setTimeout(() => { try{ cloudInit(); }catch(e){} }, 700);
+const _startHydration = () => {
+  try{
+    Promise.resolve(ensureExtraBanksReady()).then(() => setTimeout(runCloudInitOnce, 120));
+  }catch(e){}
+};
+if(typeof window.requestIdleCallback === "function"){
+  window.requestIdleCallback(_startHydration, {timeout: 800});
+}else{
+  setTimeout(_startHydration, 250);
+}
+setTimeout(runCloudInitOnce, 1800);
 
 const APP_ICON_URI = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%239E6B3B'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='32' font-family='PingFang SC,sans-serif' font-weight='bold' fill='%23FAF6EE'%3E拾%3C/text%3E%3C/svg%3E";
 function reminderCfg(){
