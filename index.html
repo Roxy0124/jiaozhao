@@ -876,11 +876,7 @@ function dismissBackupBanner(){
   })(0);
 }
 function dueReviewCount(){
-  const t = todayStr();
-  return ALLQ.filter(q => {
-    const r = db.records[q.i];
-    return r && r.stage < db.cfg.stages.length && r.due && diffDays(r.due, t) >= 0;
-  }).length;
+  return dueReviewList().length;
 }
 
 function uiToast(msg, kind){
@@ -1185,7 +1181,7 @@ function weaknessPriorityScore(q, weakRank, weakKws){
 }
 
 /* ---------------- 组卷：薄弱项优先 + 真题优先 + 考点重要性 ---------------- */
-function rankPool(pool, typedFirst){
+function rankPool(pool, typedFirst, freshOnly){
   const t = todayStr();
   const todayIds = new Set((db.history[t] && db.history[t].ids) || []);
   const dueList = [], starList = [], freshList = [], restList = [];
@@ -1234,6 +1230,11 @@ function rankPool(pool, typedFirst){
   });
   const isTyped = q => q.t === "multi" || q.t === "judge" || q.t === "mat";
   const fresh = shuffle(freshList);
+  if(freshOnly){
+    if(!typedFirst) return smartSort(fresh);
+    const typed = fresh.filter(isTyped), plain = fresh.filter(q => !isTyped(q));
+    return [...smartSort(typed), ...smartSort(plain)];
+  }
   if(!typedFirst) return [...dueList, ...starList, ...smartSort(fresh), ...smartSort(shuffle(restList))];
   const typed = fresh.filter(isTyped), plain = fresh.filter(q => !isTyped(q));
   return [...dueList, ...starList, ...smartSort(typed), ...smartSort(plain), ...smartSort(shuffle(restList))];
@@ -1367,34 +1368,23 @@ function takeTopRanked(pool, need, taken, usedTopics){
   }
   return out;
 }
-function buildGroupIds(size, modOverride, skipDue){
+function buildGroupIds(size, modOverride){
   size = size || db.cfg.groupSize || 20;
   const mod = modOverride || db.cfg.practiceModule || "all";
-  const due = skipDue ? [] : dueReviewList().filter(q => matchModule(q, mod));
-  const maxDue = skipDue ? 0 : Math.max(4, Math.floor(size * 0.4));
   const out = [];
   const taken = new Set();
-  // 先排到期错题复习（单组最多占 40%，保证每组至少 60% 为新题）
-  for(const q of due){
-    if(out.length >= size || out.length >= maxDue) break;
-    out.push(q.i);
-    taken.add(q.i);
-  }
-  const need = size - out.length;
-  if(need <= 0) return out;
-
+  const need = size;
   const usedTopics = new Set();
-  out.forEach(id => { const q = QMAP[id]; if(q) usedTopics.add(topicBucketKey(q)); });
 
   if(mod !== "all"){
-    const filtered = rankPool(ALLQ.filter(q => matchModule(q, mod)), false).filter(q => !taken.has(q.i));
+    const filtered = rankPool(ALLQ.filter(q => matchModule(q, mod)), false, true).filter(q => !taken.has(q.i));
     const picked = takeTopRanked(filtered, need, taken, usedTopics);
     out.push(...picked.map(q => q.i));
     db.lastGroupTopics = [...usedTopics];
     return out;
   }
 
-  // 标准新题组题结构：2时政 - 6教综 - 12学科（5文学史和常识、2文言文、5基础知识，行测暂不开放）
+  // 标准新题组题结构（只出未刷过的新题）：2时政 - 6教综 - 12学科（5文学史和常识、2文言文、5基础知识，行测暂不开放）
   const nSz = Math.round(need * 0.10);
   const nJc = Math.round(need * 0.30);
   const nSub = Math.max(0, need - nSz - nJc);
@@ -1402,11 +1392,11 @@ function buildGroupIds(size, modOverride, skipDue){
   const nWy = Math.round(nSub * 0.2);
   const nBase = Math.max(0, nSub - nLit - nWy);
 
-  const sz = rankPool(SZ).filter(q => !taken.has(q.i));
-  const jc = rankPool(JC_ALL).filter(q => !taken.has(q.i));
-  const subLit = rankPool(BANK.filter(q => subCatOf(q) === "文学史和常识"), false).filter(q => !taken.has(q.i));
-  const subWy = rankPool(BANK.filter(q => subCatOf(q) === "文言文"), false).filter(q => !taken.has(q.i));
-  const subBase = rankPool(BANK.filter(q => subCatOf(q) === "基础知识"), false).filter(q => !taken.has(q.i));
+  const sz = rankPool(SZ, false, true).filter(q => !taken.has(q.i));
+  const jc = rankPool(JC_ALL, false, true).filter(q => !taken.has(q.i));
+  const subLit = rankPool(BANK.filter(q => subCatOf(q) === "文学史和常识"), false, true).filter(q => !taken.has(q.i));
+  const subWy = rankPool(BANK.filter(q => subCatOf(q) === "文言文"), false, true).filter(q => !taken.has(q.i));
+  const subBase = rankPool(BANK.filter(q => subCatOf(q) === "基础知识"), false, true).filter(q => !taken.has(q.i));
 
   const pSz = takeTopRanked(sz, nSz, taken, usedTopics);
   const pJc = takeTopRanked(jc, nJc, taken, usedTopics);
@@ -1498,7 +1488,7 @@ function renderStats(){
   const dueN = dueReviewList().length;
   const rate = h.answered ? Math.round(h.correct/h.answered*100) : 0;
   const seen = Object.keys(db.records).length;
-  statsEl.textContent = `今日新题 ${newDone}/${newGoal} · 待复习 ${dueN} · 正确率 ${rate}% · 题池 ${seen}/${_extraLoaded ? ALLQ.length : (ALLQ.length + 6728)}`;
+  statsEl.innerHTML = `今日新题 ${newDone}/${newGoal} · ${dueN > 0 ? '<a href="javascript:void(0)" onclick="startDueReview()" style="color:var(--acc);font-weight:600;text-decoration:underline">优先复习 ' + dueN + '</a>' : '待复习 0'} · 正确率 ${rate}% · 题池 ${seen}/${_extraLoaded ? ALLQ.length : (ALLQ.length + 6728)}`;
   barEl.style.width = Math.min(100, newDone / (db.cfg.dailyTarget || 100) * 100) + "%";
 }
 
@@ -1578,15 +1568,13 @@ function renderHome(){
   const dueN = dueReviewList().length;
   const newDone = newDoneToday();
   const newLim = dailyNewLimit();
-  const reachedGoal = !going && dueN === 0 && newDone >= newLim;
+  const reachedGoal = !going && newDone >= newLim;
   const todayGroupN = (db.groupLog || []).filter(g => g && g.date === t).length;
   const btnText = going
     ? `继续上次・第 ${nextPos}/${totalSess} 题`
-    : (dueN > 0
-      ? `开始第 ${todayGroupN+1} 组（含 ${Math.min(dueN, Math.max(4, Math.floor(totalSess * 0.4)))} 题错题复习）`
-      : (reachedGoal
-        ? `今日新题已达标 · 再加一组（+${totalSess}题）`
-        : `开始第 ${todayGroupN+1} 组`));
+    : (reachedGoal
+      ? `今日新题已达标 · 再加一组（+${totalSess}题）`
+      : `开始第 ${todayGroupN+1} 组`);
 
   const rate = h.answered ? Math.round(h.correct / h.answered * 100) : 0;
   const pickOne = a => a[Math.floor(Math.random() * a.length)];
@@ -1610,12 +1598,12 @@ function renderHome(){
     ${mascot}
     <div class="bubble">${catLine}</div>
     <button class="btn big" onclick="${reachedGoal ? 'addExtraGroup()' : 'startHomeGroup()'}">${btnText}</button>
-    ${(!going && dueN > 0) ? '<button class="btn ghost" style="width:100%;margin-top:8px;font-size:13.5px;padding:8px 10px" onclick="startPureNewGroup()">直接刷纯新题（跳过复习）</button>' : ''}
+
     <div class="home-sub-actions">
       <button class="btn gold" style="font-size:13.5px;padding:9px 8px" onclick="aiGenerateWeakQuiz('auto','自适应',10)">薄弱项专练</button>
       <button class="btn ghost" style="font-size:13.5px;padding:9px 8px" onclick="openMockModal()">模拟考试</button>
     </div>
-    <div class="home-sub">已练 ${doneN} 道 · 重点待清 ${stars} · 已掌握 ${mastered}${dueN > 0 ? " · 今日到期复习 " + dueN + " 道" : ""}</div>
+    <div class="home-sub">已练 ${doneN} 道 · 重点待清 ${stars} · 已掌握 ${mastered}${dueN > 0 ? ' · <a href="javascript:void(0)" onclick="startDueReview()" style="color:var(--acc);font-weight:600;text-decoration:underline">优先复习 ' + dueN + ' 道</a>' : ''}</div>
   </div>
   <div class="home-tools">
     <button onclick="openBank('rate')">题库</button>
@@ -1642,14 +1630,26 @@ function startModuleQuiz(mod){ withExtraBanks(() => {
   startGroup(true);
 }); }
 function startHomeGroup(){ if(!db.session || !db.session.answers || !db.session.answers.length){ db.cfg.practiceModule = 'all'; db.session = null; } startGroup(); }
-function startPureNewGroup(){ db.cfg.practiceModule = 'all'; db.session = null; startGroup(true, true); }
+function startDueReview(){
+  if(!_extraLoaded){ withExtraBanks(() => startDueReview()); return; }
+  ensureToday();
+  const due = dueReviewList();
+  if(!due.length){ uiToast("当前暂无到期的复习题", "ok"); return; }
+  const size = db.cfg.groupSize || 20;
+  const ids = due.slice(0, size).map(q => q.i);
+  db.session = { ids, idx: 0, answers: [], ts: Date.now(), isReviewOnly: true };
+  curIdx = 0;
+  view = "quiz";
+  save();
+  render();
+}
 function addExtraGroup(){
   db.cfg.practiceModule = 'all';
   db.extraGroupsToday = (db.extraGroupsToday || 0) + 1;
   save();
   startGroup(true);
 }
-function startGroup(forceExtra, skipDue){ if(!_extraLoaded){ withExtraBanks(() => startGroup(forceExtra, skipDue)); return; }
+function startGroup(forceExtra){ if(!_extraLoaded){ withExtraBanks(() => startGroup(forceExtra)); return; }
   ensureToday();
   const size = db.cfg.groupSize || 20;
   let sess = db.session;
@@ -1666,11 +1666,11 @@ function startGroup(forceExtra, skipDue){ if(!_extraLoaded){ withExtraBanks(() =
   if(!resumable){
     db.session = null;
     const dueN = dueReviewList().length;
-    if(!forceExtra && dueN === 0 && newDoneToday() >= dailyNewLimit()){
-      uiConfirm("今日新题已达标", `今天已完成 ${newDoneToday()} 道新题且暂无到期复习题，要再加一组（+${size} 题）吗？`, () => addExtraGroup());
+    if(!forceExtra && newDoneToday() >= dailyNewLimit()){
+      uiConfirm("今日新题已达标", `今天已完成 ${newDoneToday()} 道新题，要再加一组（+${size} 题）吗？`, () => addExtraGroup());
       return;
     }
-    const ids = buildGroupIds(size, null, !!skipDue);
+    const ids = buildGroupIds(size);
     if(!ids.length){
       uiAlert("题库里的题已经全部练完或暂无到期复习题，可以去学情页用 AI 生成专练新题。");
       return;
