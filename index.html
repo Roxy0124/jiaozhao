@@ -273,7 +273,7 @@ html.dark .opt-exp-badge.no{background:rgba(217,113,95,.16);color:#E28C7D}
 .mat-wrap{position:relative;margin-bottom:14px}
 .mat-wrap .mat{margin-bottom:0;max-height:34vh;overflow-y:auto}
 .mat-wrap.collapsed .mat{max-height:72px;overflow:hidden}
-.mat-toggle{margin-top:4px;background:none;border:0;padding:2px 0;font:inherit;font-size:12.5px;color:var(--green);cursor:pointer;text-decoration:underline} u{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px} u.wave{text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:var(--acc,#8b6844);text-underline-offset:4px;text-decoration-thickness:1.5px}
+.mat-toggle{margin-top:4px;background:none;border:0;padding:2px 0;font:inherit;font-size:12.5px;color:var(--green);cursor:pointer;text-decoration:underline} u{text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1.5px} u.wave{text-decoration-line:underline;text-decoration-style:wavy;text-decoration-color:var(--acc,#8b6844);text-underline-offset:4px;text-decoration-thickness:1.5px} span.dot,em.dot{font-style:normal;text-emphasis:filled dot;text-emphasis-position:under;-webkit-text-emphasis:filled dot;-webkit-text-emphasis-position:under}
 .hint-banner{margin-bottom:12px;padding:8px 12px;border-radius:10px;background:#FFFBF8;border:1px dashed var(--line);font-size:12.5px;color:var(--sub);display:flex;align-items:center;justify-content:space-between;gap:8px}
 .exam-grid{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 .exam-dot{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--sub);font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center}
@@ -1488,7 +1488,7 @@ function renderStats(){
   const dueN = dueReviewList().length;
   const rate = h.answered ? Math.round(h.correct/h.answered*100) : 0;
   const seen = Object.keys(db.records).length;
-  statsEl.innerHTML = `今日新题 ${newDone}/${newGoal} · ${dueN > 0 ? '<a href="javascript:void(0)" onclick="startDueReview()" style="color:var(--acc);font-weight:600;text-decoration:underline">优先复习 ' + dueN + '</a>' : '待复习 0'} · 正确率 ${rate}% · 题池 ${seen}/${_extraLoaded ? ALLQ.length : (ALLQ.length + 6728)}`;
+  statsEl.textContent = `今日新题 ${newDone}/${newGoal} · 待复习 ${dueN} · 正确率 ${rate}% · 题池 ${seen}/${_extraLoaded ? ALLQ.length : (ALLQ.length + 6728)}`;
   barEl.style.width = Math.min(100, newDone / (db.cfg.dailyTarget || 100) * 100) + "%";
 }
 
@@ -1571,10 +1571,12 @@ function renderHome(){
   const reachedGoal = !going && newDone >= newLim;
   const todayGroupN = (db.groupLog || []).filter(g => g && g.date === t).length;
   const btnText = going
-    ? `继续上次・第 ${nextPos}/${totalSess} 题`
-    : (reachedGoal
-      ? `今日新题已达标 · 再加一组（+${totalSess}题）`
-      : `开始第 ${todayGroupN+1} 组`);
+    ? (db.session && db.session.isReviewOnly ? `继续复习・第 ${nextPos}/${totalSess} 题` : `继续上次・第 ${nextPos}/${totalSess} 题`)
+    : (dueN > 0
+      ? `开始复习（待清 ${dueN} 题）`
+      : (reachedGoal
+        ? `今日新题已达标 · 再加一组（+${totalSess}题）`
+        : `开始新的一组`));
 
   const rate = h.answered ? Math.round(h.correct / h.answered * 100) : 0;
   const pickOne = a => a[Math.floor(Math.random() * a.length)];
@@ -1603,7 +1605,7 @@ function renderHome(){
       <button class="btn gold" style="font-size:13.5px;padding:9px 8px" onclick="aiGenerateWeakQuiz('auto','自适应',10)">薄弱项专练</button>
       <button class="btn ghost" style="font-size:13.5px;padding:9px 8px" onclick="openMockModal()">模拟考试</button>
     </div>
-    <div class="home-sub">已练 ${doneN} 道 · 重点待清 ${stars} · 已掌握 ${mastered}${dueN > 0 ? ' · <a href="javascript:void(0)" onclick="startDueReview()" style="color:var(--acc);font-weight:600;text-decoration:underline">优先复习 ' + dueN + ' 道</a>' : ''}</div>
+    <div class="home-sub">已练 ${doneN} 道 · 重点待清 ${stars} · 已掌握 ${mastered}${dueN > 0 ? " · 待复习 " + dueN + " 道" : ""}</div>
   </div>
   <div class="home-tools">
     <button onclick="openBank('rate')">题库</button>
@@ -1629,7 +1631,14 @@ function startModuleQuiz(mod){ withExtraBanks(() => {
   save();
   startGroup(true);
 }); }
-function startHomeGroup(){ if(!db.session || !db.session.answers || !db.session.answers.length){ db.cfg.practiceModule = 'all'; db.session = null; } startGroup(); }
+function startHomeGroup(){
+  const hasGoing = db.session && Array.isArray(db.session.ids) && db.session.answers && db.session.answers.length > 0 && db.session.answers.length < db.session.ids.length;
+  if(hasGoing){ startGroup(); return; }
+  if(dueReviewList().length > 0){ startDueReview(); return; }
+  db.cfg.practiceModule = 'all';
+  db.session = null;
+  startGroup();
+}
 function startDueReview(){
   if(!_extraLoaded){ withExtraBanks(() => startDueReview()); return; }
   ensureToday();
@@ -3737,8 +3746,9 @@ function gatherAiDiagContext(){
   Object.keys(db.records).forEach(id => {
     const r = db.records[id], q = QMAP[id];
     if(!q || !r) return;
-    seen += (r.ok || 0) + (r.wrong || 0);
-    ok += (r.ok || 0);
+    const rt = r.right || r.ok || 0;
+    seen += rt + (r.wrong || 0);
+    ok += rt;
     if(r.wrong > 0){
       if(q.t === "multi") multiWrong += r.wrong;
       if(lvOf(q) === 3) highWrong += r.wrong;
@@ -3818,11 +3828,10 @@ function buildLocalAiDiag(){
   else if(ctx.acc < 60) status = "夯实基础期";
 
   const parts = [];
-  if(ctx.todayAns > 0){
-    parts.push(`今天已经专注刷了 ${ctx.todayAns} 题（新题 ${ctx.todayNew} 道、今日正确率 ${ctx.todayAcc}%），累计打卡 ${ctx.activeDays} 天、练过 ${ctx.done} 题并彻底掌握 ${ctx.mastered} 题，这份坚持非常扎实。`);
-  }else{
-    parts.push(`你已经累计备考 ${ctx.activeDays} 天、练过 ${ctx.done} 题（总正确率 ${ctx.acc}%），其中 ${ctx.mastered} 题已经达到「已掌握」标准，每一步都在算数。`);
-  }
+  const todayNote = ctx.todayAns > 0
+    ? `今日状态：已刷 ${ctx.todayAns} 题（新题 ${ctx.todayNew} 道），今日正确率 ${ctx.todayAcc}%${ctx.todayAcc >= ctx.acc ? "，高于历史平均，手感在线" : "，略低于历史平均，注意放慢审题节奏"}；`
+    : `今日状态：暂未开练，当前有 ${ctx.dueN} 道待复习错题；`;
+  parts.push(`${todayNote}累计备考 ${ctx.activeDays} 天、已练 ${ctx.done} 题（总正确率 ${ctx.acc}%），其中 ${ctx.mastered} 题已掌握。`);
 
   if(ctx.modStats.length >= 2){
     const sortedMod = ctx.modStats.slice().sort((a,b) => (b.acc||0) - (a.acc||0));
@@ -4326,6 +4335,16 @@ async function sendFollowChat(preset){
 let _reportLogs = [];
 let _reportProposal = null;
 let _reportBusy = false;
+function safeQMarkup(s){
+  return esc(String(s || ""))
+    .replace(/&lt;u&gt;/g, "<u>")
+    .replace(/&lt;u class=(?:&quot;|&#39;)wave(?:&quot;|&#39;)&gt;/g, '<u class="wave">')
+    .replace(/&lt;\/u&gt;/g, "</u>")
+    .replace(/&lt;span class=(?:&quot;|&#39;)dot(?:&quot;|&#39;)&gt;/g, '<span class="dot">')
+    .replace(/&lt;\/span&gt;/g, "</span>")
+    .replace(/&lt;em class=(?:&quot;|&#39;)dot(?:&quot;|&#39;)&gt;/g, '<em class="dot">')
+    .replace(/&lt;\/em&gt;/g, "</em>");
+}
 function openReportModal(){
   if(!cur) return;
   _reportLogs = [];
@@ -4360,8 +4379,8 @@ function renderReportModal(){
       const ansShow = Array.isArray(fx.a) ? fx.a.map(i => fx.o[i]).join("、") : (fx.o && fx.o[fx.a] ? fx.o[fx.a] : "");
       propHtml = `<div class="ai-trap-box" style="margin:0 0 8px">
         <div><strong>AI 核查确认有误，建议修改为：</strong></div>
-        <div style="margin-top:4px">题干：${esc(fx.q || cur.q)}</div>
-        ${Array.isArray(fx.o) ? `<div style="margin-top:4px">选项：${fx.o.map((x,i)=>"ABCDE"[i]+"."+esc(x)).join(" / ")}</div>` : ""}
+        <div style="margin-top:4px">题干：${safeQMarkup(fx.q || cur.q)}</div>
+        ${Array.isArray(fx.o) ? `<div style="margin-top:4px">选项：${fx.o.map((x,i)=>"ABCDE"[i]+"."+safeQMarkup(x)).join(" / ")}</div>` : ""}
         ${ansShow ? `<div style="margin-top:4px">答案：${esc(ansShow)}</div>` : ""}
         ${fx.e ? `<div style="margin-top:4px">解析：${esc(fx.e)}</div>` : ""}
       </div>`;
@@ -4394,6 +4413,7 @@ function renderReportModal(){
       <div class="chat-chips">
         <button class="mini-btn" onclick="sendReportChat('我认为这道题答案有误，请核查')">答案有误</button>
         <button class="mini-btn" onclick="sendReportChat('题干或选项表述有错误，请核查')">题干/选项有误</button>
+        <button class="mini-btn" onclick="sendReportChat('本题需要给加点字或画线句子补加下划线/着重号标记，请保持原文长度不变直接加上HTML标签')">补加划线/着重号</button>
         <button class="mini-btn" onclick="sendReportChat('解析与题目不符或过时，请核查')">解析不准确</button>
         <button class="mini-btn" onclick="sendReportChat('这道题存在硬伤或重复过时，请核查是否应删除')">建议删除</button>
       </div>
@@ -4432,7 +4452,7 @@ async function sendReportChat(preset){
         model: c.model || "gpt-4o-mini",
         temperature: 0.2,
         messages: [
-          {role:"system", content:`你是严谨的教师招聘考试审题专家。考生对本题提出报错，你必须先独立核查原题、选项、答案索引和解析是否真的存在错误，不可盲从考生。\n只返回纯 JSON（不要 markdown 代码块）：\n{"hasError":true或false,"reply":"先给出核查判断与依据，简洁清晰","action":"none"或"edit"或"delete","fixed":{"q":"修改后题干","o":["选项0","选项1",...],"a":正确下标或数组,"e":"修改后一句核心解析"}}。\n若无错误，hasError 为 false，action 为 "none"，fixed 为 null。\n\n当前题目(${cur.i}, 类型:${cur.t})：\n题干：${cur.q}\n选项(下标从0开始)：\n${optLines}\n当前答案下标：${JSON.stringify(cur.a)}\n当前解析：${cur.e || "无"}`},
+          {role:"system", content:`你是严谨的教师招聘考试审题专家。考生对本题提出报错，你必须先独立核查原题、选项、答案索引和解析是否真的存在错误，不可盲从考生。\n【排版与划线重要规范】需要给题干或选项中的字词/句子加下划线、波浪线或着重号（加点）时，严禁通过增加“【加点】”“（划线处）”等解释文字或拉长题干来做标记！必须保持原文字不变，直接在目标字词或句子外包裹 HTML 标签：直线下划线用 <u>目标内容</u>，波浪线用 <u class="wave">目标句子</u>，加点着重号用 <span class="dot">目标字</span>。\n只返回纯 JSON（不要 markdown 代码块）：\n{"hasError":true或false,"reply":"先给出核查判断与依据，简洁清晰","action":"none"或"edit"或"delete","fixed":{"q":"修改后题干","o":["选项0","选项1",...],"a":正确下标或数组,"e":"修改后一句核心解析"}}。\n若无错误，hasError 为 false，action 为 "none"，fixed 为 null。\n\n当前题目(${cur.i}, 类型:${cur.t})：\n题干：${cur.q}\n选项(下标从0开始)：\n${optLines}\n当前答案下标：${JSON.stringify(cur.a)}\n当前解析：${cur.e || "无"}`},
           ..._reportLogs.slice(-6)
         ]
       })
@@ -4777,8 +4797,20 @@ async function sendAnalysisChat(preset){
 }
 function renderAnalysis(){
   const t = todayStr();
-  const h = db.history[t] || {answered:0, correct:0};
+  const h = db.history[t] || {answered:0, correct:0, newIds:[]};
   const done = Object.keys(db.records).length;
+  let allRight = 0, allTotal = 0;
+  Object.values(db.records || {}).forEach(r => {
+    if(!r) return;
+    const rt = r.right || r.ok || 0;
+    const wg = r.wrong || 0;
+    allRight += rt;
+    allTotal += rt + wg;
+  });
+  const allAcc = allTotal ? Math.round(allRight / allTotal * 100) + "%" : "—";
+  const todayNew = Array.isArray(h.newIds) ? h.newIds.length : 0;
+  const todayAcc = h.answered ? Math.round((h.correct || 0) / h.answered * 100) + "%" : "—";
+  const dueN = dueReviewList().length;
   const all = kStats();
   const weak = all.filter(s => s.score >= 24).slice(0, 5);
   const diag = db.aiDiag || buildLocalAiDiag();
@@ -4813,10 +4845,14 @@ function renderAnalysis(){
   <div class="card">
     <div class="meta"><span class="qno">学情分析</span><span class="tag">已练 ${done} 题</span><span class="tag">今日 ${h.answered} 题</span><button class="mini-btn" style="margin-left:auto" onclick="goHome()">回首页</button></div>
     <div class="grid">
-      <div class="kpi"><em>总体正确率</em><strong>${h.answered ? Math.round(h.correct/h.answered*100) + "%" : "—"}</strong></div>
+      <div class="kpi"><em>总体正确率</em><strong>${allAcc}</strong></div>
       <div class="kpi"><em>薄弱知识点</em><strong>${weak.length}</strong></div>
       <div class="kpi"><em>常错题</em><strong>${worst.length}</strong></div>
       <div class="kpi"><em>已掌握</em><strong>${ALLQ.filter(q => isMastered(q.i)).length}</strong></div>
+    </div>
+    <div style="margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--paper);border:1px solid var(--line);font-size:13px;color:var(--sub);display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between">
+      <span><strong>今日状态：</strong>${h.answered > 0 ? `已练 ${h.answered} 题（新题 ${todayNew} 题 · 今日正确率 ${todayAcc}）` : "今日尚未开练"}</span>
+      <span>待复习 ${dueN} 题</span>
     </div>
 
     <!-- AI 智能学情诊断 -->
