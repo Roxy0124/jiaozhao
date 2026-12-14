@@ -1585,7 +1585,7 @@ function renderHome(){
   const dueN = dueReviewCount();
   const newDone = newDoneToday();
   const newLim = dailyNewLimit();
-  const reachedGoal = !going && newDone >= newLim;
+  const reachedGoal = !going && dueN === 0 && newDone >= newLim;
   const todayGroupN = (db.groupLog || []).filter(g => g && g.date === t).length;
   const btnText = going
     ? (db.session && db.session.isReviewOnly ? `继续复习・第 ${nextPos}/${totalSess} 题` : `继续上次・第 ${nextPos}/${totalSess} 题`)
@@ -1681,6 +1681,10 @@ function startDueReview(){
   render();
 }
 function addExtraGroup(){
+  if(dueReviewCount() > 0){
+    startDueReview();
+    return;
+  }
   db.cfg.practiceModule = 'all';
   db.extraGroupsToday = (db.extraGroupsToday || 0) + 1;
   save();
@@ -1703,6 +1707,10 @@ function startGroup(forceExtra){ if(!_extraLoaded){ withExtraBanks(() => startGr
   if(!resumable){
     db.session = null;
     const dueN = dueReviewCount();
+    if(!forceExtra && (db.cfg.practiceModule || 'all') === 'all' && dueN > 0){
+      startDueReview();
+      return;
+    }
     if(!forceExtra && newDoneToday() >= dailyNewLimit()){
       uiConfirm("今日新题已达标", `今天已完成 ${newDoneToday()} 道新题，要再加一组（+${size} 题）吗？`, () => addExtraGroup());
       return;
@@ -2544,15 +2552,20 @@ function renderSummary(){
     <div class="sum-head"><h2>本组 ${ok} 对 ${wrongs.length} 错</h2><em>第 ${db.groupLog.length} 组</em></div>
     <p class="exp">错的题已按艾宾浩斯排到明天，重复错2次自动进重点区。</p>
     <ul class="sum-list">${list}</ul>
-    <div class="end-bar">
-      <span class="hint">今日新题 ${newDoneToday()} / ${dailyNewLimit()} 道${dueReviewList().length ? " · 待复习 " + dueReviewList().length + " 道" : ""}</span>
+    ${(() => {
+      const dueN = dueReviewCount();
+      return `<div class="end-bar">
+      <span class="hint">今日新题 ${newDoneToday()} / ${dailyNewLimit()} 道${dueN ? " · 待复习 " + dueN + " 道" : ""}</span>
       <button class="btn ghost" onclick="goHome()">回首页</button>
       <button class="btn gold" onclick="aiFromSummary()">针对本组薄弱项专练</button>
       <button class="btn ghost" onclick="exportGroupReport()">导出本组学情</button>
-      ${(dueReviewList().length === 0 && newDoneToday() >= dailyNewLimit())
+      ${(dueN === 0 && newDoneToday() >= dailyNewLimit())
         ? '<button class="btn" onclick="addExtraGroup()">再加一组（+' + (db.cfg.groupSize || 20) + '题）</button>'
-        : '<button class="btn" onclick="startGroup()">下一组' + (dueReviewList().length ? '（先复习）' : '') + '</button>'}
-    </div>
+        : (dueN > 0
+          ? `<button class="btn" onclick="startDueReview()">下一组（先复习・待清 ${dueN} 题）</button>`
+          : '<button class="btn" onclick="startHomeGroup()">下一组</button>')}
+    </div>`;
+    })()}
   </div>`;
 }
 
