@@ -202,7 +202,7 @@ kbd{
 .btn.big{width:100%;max-width:300px;font-size:17px;padding:14px 20px;letter-spacing:.04em;border-radius:14px;box-shadow:0 8px 20px -10px rgba(217,107,67,.45)}
 .home-sub-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:300px;margin-top:10px}
 .home-sub{margin-top:18px;font-size:12.5px;color:var(--sub);font-variant-numeric:tabular-nums}
-.cat{width:152px;height:auto;display:block;margin:0 auto 6px;user-select:none;-webkit-user-drag:none}
+.cat{width:196px;height:auto;display:block;margin:0 auto 6px;user-select:none;-webkit-user-drag:none;cursor:pointer}
 @keyframes mbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @keyframes mbreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
 @keyframes msway{0%,100%{transform:rotate(-2.4deg)}50%{transform:rotate(2.4deg)}}
@@ -216,12 +216,12 @@ kbd{
 .cat-puff{animation:mshake 3.6s ease-in-out infinite}
 .cat-xmas_gift{animation:mbob 4.1s ease-in-out infinite}
 .cat-uk_tea{animation:msway 4.8s ease-in-out infinite}
-.cat-wrap{position:relative;width:196px;margin:0 auto 4px;display:flex;align-items:center;justify-content:center}
+.cat-wrap{position:relative;width:244px;margin:0 auto 6px;display:flex;align-items:center;justify-content:center}
 .cat-wrap .cat{margin:0 auto 2px;position:relative;z-index:1}
 .cat-snow{position:absolute;inset:-6px -8px 0;pointer-events:none;z-index:2;overflow:hidden}
 .cat-snow i{position:absolute;top:-12px;font-style:normal;color:#9A8C80;opacity:0;animation:catSnowFall var(--dur,4.8s) linear var(--delay,0s) infinite}
 .cat-snow i::before{content:"❄";font-size:var(--sz,12px);line-height:1;display:block;animation:catSnowSway var(--sway,2.6s) ease-in-out infinite alternate}
-@keyframes catSnowFall{0%{transform:translateY(-6px) rotate(0deg);opacity:0}12%{opacity:.82}82%{opacity:.78}100%{transform:translateY(162px) rotate(160deg);opacity:0}}
+@keyframes catSnowFall{0%{transform:translateY(-6px) rotate(0deg);opacity:0}12%{opacity:.82}82%{opacity:.78}100%{transform:translateY(206px) rotate(160deg);opacity:0}}
 @keyframes catSnowSway{from{transform:translateX(-7px)}to{transform:translateX(7px)}}
 html.dark .cat,body.dark .cat{filter:invert(.92) sepia(.08) brightness(1.08)}
 html.dark .cat-snow i,body.dark .cat-snow i{color:#F2EAE1;text-shadow:0 0 4px rgba(255,255,255,.35)}
@@ -1555,15 +1555,34 @@ const POSES=[
 let HOME_POSE = null;
 function catImgErr(img){
   img.onerror = null;
-  const fb = POSES.find(p => p.k === 'xmas_gift') || POSES.find(p => p.k === 'uk_tea');
-  if(fb && fb.url){
-    img.src = fb.url;
-    img.className = "cat cat-" + fb.k;
-    const wrap = img.parentElement;
-    if(wrap && wrap.classList && wrap.classList.contains("cat-wrap") && !wrap.querySelector(".cat-snow")){
-      wrap.insertAdjacentHTML("beforeend", buildCatSnowHtml());
-    }
+  const inlinePoses = POSES.filter(p => p.url && p.url.startsWith("data:"));
+  if(!inlinePoses.length) return;
+  const last = db.lastFallbackPose || "";
+  const pool = inlinePoses.filter(p => p.k !== last);
+  const fb = pool[Math.floor(Math.random() * pool.length)] || inlinePoses[0];
+  db.lastFallbackPose = fb.k;
+  db.lastPose = fb.k;
+  HOME_POSE = fb;
+  try{ sessionStorage.setItem("yuwen_pose_visit", JSON.stringify({k: fb.k, t: Date.now()})); }catch(e){}
+  save();
+  img.src = fb.url;
+  img.className = "cat cat-" + fb.k;
+  const wrap = img.parentElement;
+  if(wrap && wrap.classList && wrap.classList.contains("cat-wrap")){
+    const oldSnow = wrap.querySelector(".cat-snow");
+    if(fb.snow && !oldSnow) wrap.insertAdjacentHTML("beforeend", buildCatSnowHtml());
+    else if(!fb.snow && oldSnow) oldSnow.remove();
   }
+}
+function nextHomePose(){
+  const curK = (HOME_POSE && HOME_POSE.k) || db.lastPose || "";
+  const idx = POSES.findIndex(p => p.k === curK);
+  const chosen = POSES[(idx + 1) % POSES.length] || POSES[0];
+  HOME_POSE = chosen;
+  db.lastPose = chosen.k;
+  try{ sessionStorage.setItem("yuwen_pose_visit", JSON.stringify({k: chosen.k, t: Date.now()})); }catch(e){}
+  save();
+  renderHome();
 }
 function buildCatSnowHtml(){
   const flakes = [
@@ -1643,7 +1662,7 @@ function renderHome(){
           : pickOne(["喵～今天先来一组热身吧", "慢慢来，一组二十道", "我在这儿等你，开始吧"]))));
 
   const chosen = homePose();
-  const mascot = `<div class="cat-wrap"><img class="cat cat-${chosen.k}" src="${chosen.url}" onerror="catImgErr(this)" alt="吉祥物小猫" loading="eager" decoding="async">${chosen.snow ? buildCatSnowHtml() : ""}</div>`;
+  const mascot = `<div class="cat-wrap"><img class="cat cat-${chosen.k}" src="${chosen.url}" onclick="nextHomePose()" onerror="catImgErr(this)" title="点我换个造型" alt="吉祥物小猫" loading="eager" decoding="async">${chosen.snow ? buildCatSnowHtml() : ""}</div>`;
   const backupHtml = needsBackupReminder()
     ? `<div class="backup-banner"><span>你已新增不少刷题记录，建议导出一份备份防丢失</span><div style="display:flex;gap:8px"><button class="btn" style="font-size:12.5px;padding:4px 11px" onclick="exportData()">立即备份</button><button class="mini-btn" onclick="dismissBackupBanner()">稍后</button></div></div>`
     : "";
