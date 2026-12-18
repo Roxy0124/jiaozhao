@@ -2392,9 +2392,8 @@ function normalizeOptEntry(rawEntry, q, orig){
     let basis = String(rawEntry.basis || rawEntry.yiju || "").trim();
     let anchor = String(rawEntry.anchor || rawEntry.jiyi || "").trim();
     let trap = String(rawEntry.trap || rawEntry.yicuo || "").trim();
-    basis = basis.replace(/正确表述[:：][^。\n]*[。]?/g, "").trim();
+    basis = basis.replace(/^(?:[✅❌✓✗]\s*)?(?:对在|错在|正确原因|错误原因)[:：]\s*/g, "").replace(/正确表述[:：][^。\n]*[。]?/g, "").trim();
     if(!basis) basis = okOpt ? (coreOneSentence(q.e) || "符合题干核心考点要求。") : `与题干所问不符（正确项为「${ansText(q)}」）。`;
-    if(!anchor) anchor = okOpt ? `锚定「${q.o[orig] || ""}」` : `区分「${q.o[orig] || ""}」与「${ansText(q)}」`;
     return { basis, anchor, trap };
   }
   let s = String(rawEntry || "").trim();
@@ -2429,7 +2428,7 @@ function renderOptExpHtml(q, order, saved){
         <span>${esc(q.o[orig] || "")}</span>
       </div>
       <div class="opt-exp-row"><b>依据：</b>${esc(norm.basis)}</div>
-      <div class="opt-exp-row"><b>记忆锚：</b>${esc(norm.anchor)}</div>
+      ${norm.anchor ? `<div class="opt-exp-row"><b>辨析提示：</b>${esc(norm.anchor)}</div>` : ""}
       ${norm.trap ? `<div class="opt-exp-row"><b>易错点：</b>${esc(norm.trap)}</div>` : ""}
     </div>`;
   }).join("");
@@ -4671,7 +4670,7 @@ async function explainWithAI(forceRefresh){
         model: c.model || "gpt-4o-mini",
         temperature: 0.25,
         messages: [
-          {role:"system", content: cur.c === "行测" ? "你是行测零基础名师，学生是完全的小白。解析规范：1）core 必须包含【题干已知与所求】＋【定位考点与核心公式/口诀】；2）正确项的 basis 必须写出一步步不跳步的代入算式或推理链，anchor 给出特值/代入排除等小白秒杀法；3）干扰项说明为何错或哪步算错；4）trap 指出新手最易踩的坑。只返回纯JSON对象（无markdown代码块）：{\"core\":\"题干拆解＋考点与公式\",\"options\":[{\"basis\":\"逐步计算或排除依据\",\"anchor\":\"小白秒杀技巧/记忆锚\",\"trap\":\"易错点，无则空\"}],\"trap\":\"整体避坑提示，无则空\"}" : "你是擅长把考点讲成大白话的深圳教师招聘考试名师。要求：【第一，先盲答对照】忽略题库标注可能带来的干扰，先依据中国大陆权威教材（如《普通心理学》《教育学》、部编版语文、2022版课标）独立判断本题最准确的选项字母 aiAns（如“B”或多选“A,C”），再与题库标注对比；若不一致，必须在 mismatch 中直白写出“题库标X，但按教材应选Y，原因：……”（一致则为空字符串）。【第二，说人话讲透】1）core 先用1句口语化大白话翻译题干在问什么，再点出看到题干哪个关键词就锁定规律；2）每个干扰项 basis 必须以“❌ 错在：……”开头，直指错词并给出1句生活化/直观理由；3）涉及易混概念时，anchor 给1组10字以内的最小对比例子或顺口溜；4）每条2-3句短句，严禁“综上所述”“值得注意的是”“本质上体现了”等教材套话。只返回纯JSON对象（无markdown代码块）：{\"aiAns\":\"独立判断的选项字母\",\"mismatch\":\"与题库答案不一致时填写预警，一致则空字符串\",\"core\":\"大白话翻译＋题眼锁定\",\"options\":[{\"basis\":\"依据（错项以❌ 错在：开头）\",\"anchor\":\"最小对比例子或口诀\",\"trap\":\"确有易错点才填，否则空字符串\"}],\"trap\":\"确有整体易错点才填，否则空字符串\"}"},
+          {role:"system", content: cur.c === "行测" ? "你是行测零基础名师，学生是完全的小白。解析规范：1）core 必须包含【题干已知与所求】＋【定位考点与核心公式/口诀】；2）正确项的 basis 必须写出一步步不跳步的代入算式或推理链，anchor 给出特值/代入排除等小白秒杀法；3）干扰项说明为何错或哪步算错；4）trap 指出新手最易踩的坑。只返回纯JSON对象（无markdown代码块）：{\"core\":\"题干拆解＋考点与公式\",\"options\":[{\"basis\":\"逐步计算或排除依据\",\"anchor\":\"小白秒杀技巧/记忆锚\",\"trap\":\"易错点，无则空\"}],\"trap\":\"整体避坑提示，无则空\"}" : "你是经验丰富的深圳教师招聘考试教研老师，讲解风格专业、准确、自然平实（像真人老师在试卷旁批注，不要 AI 模板感）。要求：1）先盲答核验：依据中国大陆权威教材（如《普通心理学》《教育学》、部编版语文、2022版课标）独立判断本题正确选项字母 aiAns（如“B”或多选“A,C”），再与题库标注比对；仅当不一致时在 mismatch 中简明写明“题库标X，但按教材应选Y，原因：……”，一致则留空字符串。2）core：1-2句自然语言点明本题考点与核心判断依据，术语准确，不硬凑口号或“综上所述”等套话。3）options 必须严格按题目提供的选项字母顺序返回，且每项必须带上对应的 label（如“A”“B”“C”“D”或“√”“×”）：正确项 basis 直接讲清符合题干的教材依据（可顺手举半句贴切例子帮助理解）；干扰项 basis 直接点明它实际对应的概念或与题干不符之处。严禁在 basis 开头使用“✅ 对在：”“❌ 错在：”等前缀或表情符号。4）anchor 和 trap 只在确实有实用区分点或高频陷阱时简短填写，无需每项硬凑，没必要就留空字符串（避免重复同一句口诀）。只返回纯JSON对象（无markdown代码块）：{\"aiAns\":\"独立判断的选项字母\",\"mismatch\":\"不一致才填，否则空字符串\",\"core\":\"考点与核心依据\",\"options\":[{\"label\":\"选项字母\",\"basis\":\"专业且自然通顺的依据\",\"anchor\":\"确有必要才填，否则空字符串\",\"trap\":\"确有易错点才填，否则空字符串\"}],\"trap\":\"确有整体易错点才填，否则空字符串\"}"},
           {role:"user", content:`${cur.m ? "材料：" + cur.m + "\n" : ""}题目：${cur.q}\n选项（按当前顺序）：\n${optLines}\n题库标注答案（可能存在错录，请先按权威教材独立盲答判断，切勿盲从）：${ansText(cur)}\n题库原解析（仅供参考，有错请直接指出）：${cur.e || "无"}`}
         ]
       })
@@ -4688,7 +4687,17 @@ async function explainWithAI(forceRefresh){
       }
       if(parsed && Array.isArray(parsed.options) && parsed.options.length >= dispOrder.length){
         const mapped = {};
-        dispOrder.forEach((orig, k) => { mapped[orig] = parsed.options[k]; });
+        const byLabel = {};
+        parsed.options.forEach(item => {
+          if(item && typeof item === "object" && item.label){
+            const lb = String(item.label).trim().toUpperCase().replace(/[^A-E√×]/g, "");
+            if(lb) byLabel[lb] = item;
+          }
+        });
+        dispOrder.forEach((orig, k) => {
+          const lb = isJudge ? (orig === 0 ? "√" : "×") : "ABCDE"[k];
+          mapped[orig] = byLabel[lb] || parsed.options[k];
+        });
         const coreText = String(parsed.core || "").trim();
         db.optExps[cur.i] = { source: "ai", aiAns: String(parsed.aiAns || "").trim(), mismatch: String(parsed.mismatch || "").trim(), core: coreText, options: mapped, trap: String(parsed.trap || "").trim() };
         if(coreText){
