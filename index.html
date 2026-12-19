@@ -958,6 +958,7 @@ const AI_EXTRA = [
 
 function aiCfg(){ if(!db.aiCfg) db.aiCfg = {baseUrl:"https://api.openai.com/v1", apiKey:"", model:"gpt-4o-mini"}; return db.aiCfg; }
 function hasAiApi(){ const c = aiCfg(); return !!(c.apiKey && c.apiKey.trim().length > 6); }
+function normalizeAiBaseUrl(raw){ return String(raw || "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/i, ""); }
 function syncAiBank(){
   if(!Array.isArray(db.aiBank)) db.aiBank = [];
   db.aiBank.forEach(q => {
@@ -4401,7 +4402,7 @@ async function sendFollowChat(preset){
   const qidAtStart = cur.i;
   if(_followAbort){ try{ _followAbort.abort(); }catch(e){} }
   _followAbort = new AbortController();
-  const fTimeout = setTimeout(() => { if(_followAbort) try{ _followAbort.abort("timeout"); }catch(e){} }, 25000);
+  const fTimeout = setTimeout(() => { if(_followAbort) try{ _followAbort.abort("timeout"); }catch(e){} }, 45000);
   const sysGuide = cur.c === "行测"
     ? `你是行测零基础辅导名师，学生是完全的行测小白。请严格按以下 4 步用大白话讲解，禁止跳步，禁止使用 Markdown 符号（不要出现 **、###、---、代码块）：
 1. 【题干拆解】把题目条件翻译成最简单的大白话，标出已知数和要求什么。
@@ -4412,7 +4413,7 @@ async function sendFollowChat(preset){
 输出格式要求：禁止使用 Markdown 符号（不要出现 **、###、---、代码块等符号），请用简练分段和「1. 2. 3.」分点直接作答，重点词可用「」括出，便于手机端阅读。`;
   try{
     const c = aiCfg();
-    const base = c.baseUrl.trim().replace(/\/+$/, "");
+    const base = normalizeAiBaseUrl(c.baseUrl);
     const res = await fetch(base + "/chat/completions", {
       method: "POST",
       signal: _followAbort.signal,
@@ -4422,7 +4423,7 @@ async function sendFollowChat(preset){
         temperature: 0.3,
         messages: [
           {role:"system", content:`${sysGuide}\n\n当前题目：\n${cur.m ? "材料：" + cur.m + "\n" : ""}${cur.q}\n选项：\n${optLines}\n题库标注答案（可能存在错录，若考生提出质疑请先结合权威教材独立核查，切勿强行圆答案）：${ansText(cur)}\n考生所选：${userPickedTxt}\n题库原解析（仅供参考）：${cur.e || "无"}`},
-          ...logs.slice(-8)
+          ...logs.filter(m => m && !(m.role === "assistant" && /^(?:请求失败|已取消或请求超时|网络或接口请求失败)/.test(String(m.content || "")))).slice(-8)
         ]
       })
     });
@@ -4433,12 +4434,17 @@ async function sendFollowChat(preset){
       logs.push({role:"assistant", content:reply});
       save();
     }else{
-      logs.push({role:"assistant", content:`请求失败（HTTP ${res.status}），请检查 AI 接口配置。`});
+      let detail = "";
+      try{
+        const errJson = await res.json();
+        detail = String(errJson?.error?.message || errJson?.message || "").slice(0, 80);
+      }catch(_){}
+      logs.push({role:"assistant", content:`请求失败（HTTP ${res.status}${detail ? "：" + detail : ""}），请检查 AI 接口配置。`});
     }
   }catch(e){
     clearTimeout(fTimeout);
     if(e && e.name === "AbortError"){
-      logs.push({role:"assistant", content:"已取消或请求超时（25秒），可点重试。"});
+      logs.push({role:"assistant", content:"已取消或请求超时（45秒），可点重试。"});
     }else{
       logs.push({role:"assistant", content:"网络或接口请求失败，请稍后再试。"});
     }
@@ -4667,9 +4673,11 @@ async function explainWithAI(forceRefresh){
     const tEl = document.getElementById("aiTimerTag");
     if(tEl) tEl.textContent = `已耗时 ${sec}s`;
   }, 1000);
+  let _aiErrReason = "";
   const timeoutId = setTimeout(() => {
+    _aiErrReason = "响应超时（45秒）";
     if(_aiAbort) try{ _aiAbort.abort("timeout"); }catch(e){}
-  }, 15000);
+  }, 45000);
 
   const isJudge = cur.t === "judge";
   const optLines = dispOrder.map((orig, k) => {
@@ -4678,7 +4686,7 @@ async function explainWithAI(forceRefresh){
   }).join("\n");
   try{
     const c = aiCfg();
-    const base = c.baseUrl.trim().replace(/\/+$/, "");
+    const base = normalizeAiBaseUrl(c.baseUrl);
     const res = await fetch(base + "/chat/completions", {
       method: "POST",
       signal: _aiAbort.signal,
@@ -4737,9 +4745,22 @@ async function explainWithAI(forceRefresh){
         uiToast("AI 分析已完成，已自动展开分项分析");
         _aiAbort = null;
         return;
+      }else{
+        _aiErrReason = "返回格式无法解析（JSON 缺失或字段不全）";
       }
+    }else if(!res.ok){
+      let detail = "";
+      try{
+        const errJson = await res.json();
+        detail = String(errJson?.error?.message || errJson?.message || "").slice(0, 60);
+      }catch(_){}
+      _aiErrReason = `HTTP ${res.status}${detail ? "：" + detail : ""}`;
     }
-  }catch(e){}
+  }catch(e){
+    if(!_aiErrReason){
+      _aiErrReason = (e && e.name === "AbortError") ? "已取消或响应超时（45秒）" : "网络/跨域请求失败";
+    }
+  }
   clearTimeout(timeoutId);
   stopAiTimer();
   _aiAbort = null;
@@ -4756,7 +4777,7 @@ async function explainWithAI(forceRefresh){
     box.style.display = "block";
     const lbtn = document.getElementById("localExpBtn");
     if(lbtn) lbtn.textContent = "收起分项";
-    uiToast("AI 响应超时或失败，已自动回退至内置分项分析");
+    uiToast(`AI 失败（${_aiErrReason || "未知原因"}），已回退内置分析`);
   }
 }
 
