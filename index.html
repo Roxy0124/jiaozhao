@@ -2197,7 +2197,6 @@ function submitMockExam(auto){
 function renderQuiz(){
   const recNow = (groupAnswers || []).find(a => a.id === cur.i);
   const isJudge = cur.t === "judge";
-  const isClassical = isClassicalQuestion(cur);
   const isMulti = Array.isArray(cur.a);
   if(orderForId !== cur.i){
     orderForId = cur.i;
@@ -4680,6 +4679,7 @@ async function explainWithAI(forceRefresh){
   }, 45000);
 
   const isJudge = cur.t === "judge";
+  const isClassical = isClassicalQuestion(cur);
   const optLines = dispOrder.map((orig, k) => {
     const label = isJudge ? (orig === 0 ? "√" : "×") : "ABCDE"[k];
     return `${label}. ${cur.o[orig]}`;
@@ -4758,7 +4758,14 @@ async function explainWithAI(forceRefresh){
     }
   }catch(e){
     if(!_aiErrReason){
-      _aiErrReason = (e && e.name === "AbortError") ? "已取消或响应超时（45秒）" : "网络/跨域请求失败";
+      const msg = String(e && e.message || e || "");
+      if(e && e.name === "AbortError"){
+        _aiErrReason = "已取消或响应超时（45秒）";
+      }else if(/fetch|network|load failed/i.test(msg)){
+        _aiErrReason = "网络/跨域请求失败";
+      }else{
+        _aiErrReason = (e && e.name ? e.name + "：" : "") + msg.slice(0, 60);
+      }
     }
   }
   clearTimeout(timeoutId);
