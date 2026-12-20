@@ -203,6 +203,15 @@ kbd{
 .home-sub-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:300px;margin-top:10px}
 .home-sub{margin-top:18px;font-size:12.5px;color:var(--sub);font-variant-numeric:tabular-nums}
 .blank{display:inline-block;min-width:4.2em;border-bottom:1.5px solid currentColor;margin:0 .22em;height:.95em;vertical-align:-.12em;}
+.tag.disputed{background:rgba(217,140,46,.14);color:#9A5D12;border:1px solid rgba(217,140,46,.35)}
+html.dark .tag.disputed,body.dark .tag.disputed{background:rgba(245,180,90,.16);color:#F3C57E;border-color:rgba(245,180,90,.35)}
+.disputed-note{margin:8px 0 12px;padding:8px 12px;border-radius:10px;background:rgba(217,140,46,.09);border:1px solid rgba(217,140,46,.28);font-size:13px;line-height:1.55;color:#7C4A0E}
+html.dark .disputed-note,body.dark .disputed-note{background:rgba(245,180,90,.11);border-color:rgba(245,180,90,.28);color:#F1D19C}
+.blind-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;margin:0 0 8px;border-radius:8px;background:var(--paper);border:1px solid var(--line);font-size:12px;color:var(--sub)}
+.blind-pill{cursor:pointer;padding:2px 8px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:12px}
+.blind-pill.on{border-color:#2D9B6E;background:rgba(45,155,110,.12);color:#1E7A54}
+html.dark .blind-pill.on,body.dark .blind-pill.on{color:#6ED4A8}
+
 .cat{width:auto;height:192px;max-width:224px;object-fit:contain;display:block;margin:0 auto 6px;user-select:none;-webkit-user-drag:none;cursor:pointer}
 @keyframes mbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 @keyframes mbreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
@@ -1329,12 +1338,89 @@ function takeBalanced(pool, need, taken, typedCap){
   }
   return shuffle(out);
 }
+function ensureDisputedInit(){
+  if(!db) return;
+  if(!db.disputedQuestions || typeof db.disputedQuestions !== "object") db.disputedQuestions = {};
+  if(!db.disputedInitDone){
+    if(!db.disputedQuestions["J265"]){
+      db.disputedQuestions["J265"] = {
+        note: "严谨口径：需体现未预设的新问题/新转向才算生成性；宽泛口径（本题库）：由前一步成果衍生下一步活动也算。",
+        at: Date.now()
+      };
+    }
+    db.disputedInitDone = true;
+    save();
+  }
+}
+function isDisputed(id){
+  return !!(db && db.disputedQuestions && db.disputedQuestions[id]);
+}
+function disputedNote(id){
+  const rec = db && db.disputedQuestions && db.disputedQuestions[id];
+  return rec ? (typeof rec === "string" ? rec : (rec.note || "")) : "";
+}
+function toggleDisputed(targetId, presetNote){
+  const id = targetId || (cur && cur.i);
+  if(!id) return;
+  db.disputedQuestions = db.disputedQuestions || {};
+  db.disputedInitDone = true;
+  if(db.disputedQuestions[id]){
+    delete db.disputedQuestions[id];
+    save();
+    if(typeof renderQuiz === "function" && cur && cur.i === id) renderQuiz();
+    if(document.getElementById("reportModalBg")) renderReportModal();
+    uiToast("已取消争议题标记，恢复正常复习计划", "ok");
+    return;
+  }
+  const doSave = (noteTxt) => {
+    db.disputedQuestions[id] = { note: String(noteTxt || "").trim(), at: Date.now() };
+    save();
+    if(typeof renderQuiz === "function" && cur && cur.i === id) renderQuiz();
+    if(document.getElementById("reportModalBg")) renderReportModal();
+    uiToast("已标为争议题，不再强推回错题复习", "ok");
+  };
+  if(presetNote !== undefined){ doSave(presetNote); return; }
+  openDisputedModal(id, doSave);
+}
+function closeDisputedModal(){
+  const bg = document.getElementById("disputedModalBg");
+  if(bg) bg.remove();
+}
+function openDisputedModal(id, onSave){
+  closeDisputedModal();
+  const bg = document.createElement("div");
+  bg.id = "disputedModalBg";
+  bg.className = "uimodal-bg show";
+  bg.innerHTML = `<div class="uimodal-box" style="max-width:420px;padding:18px 20px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h3 style="margin:0">标记为争议题 · ${esc(id)}</h3>
+      <button class="mini-btn" onclick="closeDisputedModal()">取消</button>
+    </div>
+    <div style="font-size:12.5px;color:var(--sub);margin-bottom:10px;line-height:1.5">标记后本题不再强推回错题复习队列，可随时取消。下方可选填双口径备忘（留空也能直接标记）：</div>
+    <textarea id="disputedNoteInp" rows="3" placeholder="例如：严谨口径不选 X；宽泛口径（本题库）会选 X" style="width:100%;box-sizing:border-box;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--paper);color:var(--ink);font-size:13.5px;line-height:1.5;resize:vertical;margin-bottom:12px">${esc(disputedNote(id) || "")}</textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn ghost" style="padding:8px 14px;font-size:13.5px" onclick="closeDisputedModal()">取消</button>
+      <button class="btn" style="padding:8px 16px;font-size:13.5px" id="disputedSaveBtn">确认标记</button>
+    </div>
+  </div>`;
+  document.body.appendChild(bg);
+  bg.addEventListener("click", (e) => { if(e.target === bg) closeDisputedModal(); });
+  document.getElementById("disputedSaveBtn").onclick = () => {
+    const inp = document.getElementById("disputedNoteInp");
+    const txt = inp ? inp.value : "";
+    closeDisputedModal();
+    onSave(txt);
+  };
+  const inp = document.getElementById("disputedNoteInp");
+  if(inp) setTimeout(() => { try{ inp.focus(); }catch(_){} }, 30);
+}
 function dueReviewList(){
+  ensureDisputedInit();
   const t = todayStr();
   const todayIds = new Set((db.history[t] && db.history[t].ids) || []);
   const list = [];
   Object.keys(db.records || {}).forEach(id => {
-    if(todayIds.has(id)) return;
+    if(todayIds.has(id) || isDisputed(id)) return;
     const r = db.records[id];
     if(r && ((r.wrong || 0) > 0 || (QMAP[id] && (QMAP[id].star || QMAP[id].t === "star"))) && r.stage < db.cfg.stages.length && r.due && diffDays(r.due, t) >= 0){
       const q = QMAP[id];
@@ -2347,11 +2433,13 @@ function renderQuiz(){
       <span class="tag">${LV_NAME[lvOf(cur)]}</span>
       ${isMistakeBook(cur) ? '<span class="tag star">错题本优先</span>' : ''}
       ${star ? '<span class="tag star">★ 重点</span>' : ''}
+      ${isDisputed(cur.i) ? '<span class="tag disputed">⚖ 争议</span>' : ''}
       <span class="tag">${cur.i}</span>
-      <button class="mini-btn" style="margin-left:auto" onclick="openReportModal()">报错</button><button class="mini-btn" onclick="goHome()">暂存回首页</button>
+      <button class="mini-btn" style="margin-left:auto" onclick="toggleDisputed()">${isDisputed(cur.i) ? "取消争议" : "标争议"}</button><button class="mini-btn" onclick="openReportModal()">报错</button><button class="mini-btn" onclick="goHome()">暂存回首页</button>
     </div>
     ${cur.m ? `<div class="mat-wrap ${matCollapsed ? "collapsed" : ""}" id="matWrap"><div class="mat">${richHtml(cur.m)}</div>${cur.m.length > 75 ? `<button class="mat-toggle" onclick="toggleMat()">${matCollapsed ? "展开材料全文" : "收起材料"}</button>` : ""}</div>` : ""}
     <p class="stem">${richHtml(cur.q)}</p>
+    ${isDisputed(cur.i) && disputedNote(cur.i) ? `<div class="disputed-note"><strong>⚖ 争议备忘：</strong>${esc(disputedNote(cur.i))}</div>` : ""}
     ${cur.img ? `<div style="margin:10px 0;text-align:center"><img src="${cur.img}" alt="题目配图" style="max-width:100%;height:auto;border-radius:10px;border:1px solid var(--line);background:#fff"></div>` : ""}
     ${(!db.seenElimHint && !isJudge) ? `<div class="hint-banner" id="elimHintBar"><span>提示：长按（或电脑右键）选项可划掉排除干扰项</span><button class="mini-btn" onclick="dismissElimHint()">知道了</button></div>` : ""}
     <div class="opts" id="opts">${opts}</div>
@@ -2477,6 +2565,99 @@ function finishAnswer(origs){
   const pr = document.getElementById("prevOnlyRow");
   if(pr) pr.style.display = "none";
   showFeedback(origs, ok);
+  if(typeof autoBlindCheck === "function") autoBlindCheck(cur);
+}
+
+const _blindInFlight = new Set();
+function closeBlindMismatchModal(){
+  const bg = document.getElementById("blindMismatchBg");
+  if(bg) bg.remove();
+}
+function showBlindMismatchModal(q, aiArr, reason){
+  closeBlindMismatchModal();
+  const keyArr = normAnsArr(q.a);
+  const bg = document.createElement("div");
+  bg.id = "blindMismatchBg";
+  bg.className = "uimodal-bg show";
+  bg.innerHTML = `<div class="uimodal-box" style="max-width:440px;padding:18px 20px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h3 style="margin:0;color:#9A5D12">⚠️ 盲审答案分歧 · ${esc(q.i)}</h3>
+      <button class="mini-btn" onclick="closeBlindMismatchModal()">先忽略</button>
+    </div>
+    <div style="font-size:12.5px;color:var(--sub);margin-bottom:10px;max-height:54px;overflow:hidden;line-height:1.5">${esc(String(q.q || "").slice(0, 120))}</div>
+    <div class="disputed-note" style="margin:0 0 12px">
+      <div><strong>题库标注：</strong>${esc(ansLabelFromIdx(keyArr, q.o))}</div>
+      <div style="margin-top:4px"><strong>AI 独立判断：</strong>${esc(ansLabelFromIdx(aiArr, q.o))}</div>
+      ${reason ? `<div style="margin-top:6px;opacity:.92">依据：${esc(reason)}</div>` : ""}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" style="flex:1;font-size:13.5px;padding:9px 10px" id="bmDisputeBtn">标为争议题（不强推复习）</button>
+      <button class="btn ghost" style="flex:1;font-size:13.5px;padding:9px 10px" id="bmReportBtn">去报错核查</button>
+    </div>
+  </div>`;
+  document.body.appendChild(bg);
+  document.getElementById("bmDisputeBtn").onclick = () => {
+    const note = `AI盲审：${ansLabelFromIdx(aiArr, q.o)}；题库：${ansLabelFromIdx(keyArr, q.o)}${reason ? " — " + reason.slice(0, 80) : ""}`;
+    toggleDisputed(q.i, note);
+    closeBlindMismatchModal();
+  };
+  document.getElementById("bmReportBtn").onclick = () => {
+    closeBlindMismatchModal();
+    if(cur && cur.i === q.i && typeof openReportModal === "function") openReportModal();
+  };
+}
+async function autoBlindCheck(q){
+  if(!q || !q.i || !Array.isArray(q.o) || q.o.length < 2) return;
+  if(typeof hasAiApi !== "function" || !hasAiApi()) return;
+  if(typeof isDisputed === "function" && isDisputed(q.i)) return;
+  db.aiBlindChecked = db.aiBlindChecked || {};
+  if(db.aiBlindChecked[q.i]) return;
+  if(_blindInFlight.has(q.i)) return;
+  _blindInFlight.add(q.i);
+  const ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 25000) : null;
+  try{
+    const c = aiCfg();
+    const base = normalizeAiBaseUrl(c.baseUrl);
+    const optLines = q.o.map((x, i) => `${i}: ${x}`).join("\n");
+    const res = await fetch(base + "/chat/completions", {
+      method: "POST",
+      headers: {"Content-Type":"application/json", "Authorization":"Bearer " + c.apiKey.trim()},
+      signal: ctrl ? ctrl.signal : undefined,
+      body: JSON.stringify({
+        model: c.model || "gpt-4o-mini",
+        temperature: 0.1,
+        messages: [
+          {role:"system", content:`你是严谨的教师招聘考试命题专家。请独立作答本题，只返回纯 JSON（不要 markdown 代码块）：\n{"blindAnswer":正确下标(单选/判断)或下标数组(多选),"reply":"一句核心判断依据"}。`},
+          {role:"user", content:`题目类型：${q.t}\n题干：${q.q}\n选项(下标从0开始)：\n${optLines}`}
+        ]
+      })
+    });
+    if(!res.ok) return;
+    const data = await res.json();
+    const raw = (data.choices?.[0]?.message?.content || "").replace(/```json|```/gi, "").trim();
+    let parsed = null;
+    try{ parsed = JSON.parse(raw); }catch(_){
+      const m = raw.match(/\{[\s\S]*\}/);
+      if(m) try{ parsed = JSON.parse(m[0]); }catch(__){}
+    }
+    if(!parsed || parsed.blindAnswer === undefined) return;
+    const aiArr = normAnsArr(parsed.blindAnswer);
+    const keyArr = normAnsArr(q.a);
+    if(!aiArr.length || !keyArr.length) return;
+    const same = aiArr.length === keyArr.length && aiArr.every((v, i) => v === keyArr[i]);
+    db.aiBlindChecked[q.i] = { same, aiArr, reason: String(parsed.reply || "").slice(0, 200), at: Date.now() };
+    save();
+    if(!same){
+      // Only alert on mismatch; stay completely silent when AI agrees!
+      showBlindMismatchModal(q, aiArr, String(parsed.reply || ""));
+    }
+  }catch(_){
+    // Silent failure on network/timeout so normal quizzing is never interrupted
+  }finally{
+    if(timer) clearTimeout(timer);
+    _blindInFlight.delete(q.i);
+  }
 }
 
 const CONCEPT_NOTES = [
@@ -4588,6 +4769,20 @@ async function sendFollowChat(preset){
 let _reportLogs = [];
 let _reportProposal = null;
 let _reportBusy = false;
+let _reportBlind = true;
+let _reportBlindDone = false;
+function toggleReportBlind(){
+  _reportBlind = !_reportBlind;
+  renderReportModal();
+}
+function normAnsArr(a){
+  if(Array.isArray(a)) return a.map(Number).filter(n => !isNaN(n)).sort((x,y)=>x-y);
+  const n = Number(a);
+  return isNaN(n) ? [] : [n];
+}
+function ansLabelFromIdx(arr, opts){
+  return normAnsArr(arr).map(i => ("ABCDE"[i] || "") + (opts && opts[i] ? "." + opts[i] : "")).join("、");
+}
 function safeQMarkup(s){
   return esc(String(s || ""))
     .replace(/&lt;u&gt;/g, "<u>")
@@ -4603,9 +4798,12 @@ function safeQMarkup(s){
 }
 function openReportModal(){
   if(!cur) return;
+  ensureDisputedInit();
   _reportLogs = [];
   _reportProposal = null;
   _reportBusy = false;
+  _reportBlind = true;
+  _reportBlindDone = false;
   let bg = document.getElementById("reportModalBg");
   if(!bg){
     bg = document.createElement("div");
@@ -4654,9 +4852,12 @@ function renderReportModal(){
   }
   bg.innerHTML = `<div class="uimodal-box" style="max-width:480px;max-height:88dvh;display:flex;flex-direction:column;overflow:hidden;padding:16px 18px">
     <div style="flex-shrink:0">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
         <h3 style="margin:0">题目报错与核查 · ${esc(cur.i)}</h3>
-        <button class="mini-btn" onclick="closeReportModal()">关闭</button>
+        <div style="display:flex;gap:6px">
+          <button class="mini-btn" onclick="toggleDisputed()">${isDisputed(cur.i) ? "取消争议" : "标争议"}</button>
+          <button class="mini-btn" onclick="closeReportModal()">关闭</button>
+        </div>
       </div>
       <div style="font-size:12.5px;color:var(--sub);margin-bottom:8px;max-height:42px;overflow:hidden">${esc(cur.q)}</div>
     </div>
@@ -4698,9 +4899,14 @@ async function sendReportChat(preset){
   renderReportModal();
 
   const optLines = cur.o.map((x, i) => `${i}: ${x}`).join("\n");
+  const isFormattingReq = /下划线|横线|着重号|加点|波浪线|排版|HTML/i.test(text);
+  const doBlind = !_reportBlindDone && !isFormattingReq;
   try{
     const c = aiCfg();
     const base = normalizeAiBaseUrl(c.baseUrl);
+    const sysPrompt = doBlind
+      ? `你是严谨的教师招聘考试命题与审题专家。现在执行【盲审模式】：系统故意未向你提供题库原答案与解析。请你完全独立地作答本题，并简要说明判断依据。\n只返回纯 JSON（不要 markdown 代码块）：\n{"blindAnswer":正确下标(单选/判断)或下标数组(多选),"reply":"独立判断的依据与容易产生口径争议的点，简洁清晰"}。\n\n当前题目(${cur.i}, 类型:${cur.t})：\n题干：${cur.q}\n选项(下标从0开始)：\n${optLines}`
+      : `你是严谨的教师招聘考试审题专家。考生对本题提出报错，你必须先独立核查原题、选项、答案索引和解析是否真的存在错误，不可盲从考生。\n【排版与划线重要规范】需要给题干或选项中的字词/句子加下划线、波浪线或着重号（加点）时，严禁通过增加“【加点】”“（划线处）”等解释文字或拉长题干来做标记！必须保持原文字不变，直接在目标字词或句子外包裹 HTML 标签：直线下划线用 <u>目标内容</u>，波浪线用 <u class="wave">目标句子</u>，加点着重号用 <span class="dot">目标字</span>；填空/选词横线统一使用 6 个下划线 ______（禁止用短横线或单个＿），多词/成语选项之间必须用两个空格隔开（例如“方兴未艾  趋之若鹜  从容不迫  沧海桑田”），严禁连写。\n只返回纯 JSON（不要 markdown 代码块）：\n{"hasError":true或false,"reply":"先给出核查判断与依据，简洁清晰","action":"none"或"edit"或"delete","fixed":{"q":"修改后题干","o":["选项0","选项1",...],"a":正确下标或数组,"e":"修改后一句核心解析"}}。\n【关键】即使用户只是要求补加/调整下划线、波浪线或着重号（哪怕原答案和解析本身无误），也属于排版修改，必须返回 hasError:true、action:"edit" 并在 fixed.q（或 fixed.o）里给出加好 HTML 标签的完整原文（其余未改字段保持原样），这样界面才会弹出“应用修改”按钮！严禁嘴上说“已加线”却返回 action:"none" 或 fixed:null。只有既无内容错误又无需任何排版/文字改动时，才返回 hasError:false、action:"none"、fixed:null。\n\n当前题目(${cur.i}, 类型:${cur.t})：\n题干：${cur.q}\n选项(下标从0开始)：\n${optLines}\n当前答案下标：${JSON.stringify(cur.a)}\n当前解析：${cur.e || "无"}`;
     const res = await fetch(base + "/chat/completions", {
       method: "POST",
       headers: {"Content-Type":"application/json", "Authorization":"Bearer " + c.apiKey.trim()},
@@ -4708,7 +4914,7 @@ async function sendReportChat(preset){
         model: c.model || "gpt-4o-mini",
         temperature: 0.2,
         messages: [
-          {role:"system", content:`你是严谨的教师招聘考试审题专家。考生对本题提出报错，你必须先独立核查原题、选项、答案索引和解析是否真的存在错误，不可盲从考生。\n【排版与划线重要规范】需要给题干或选项中的字词/句子加下划线、波浪线或着重号（加点）时，严禁通过增加“【加点】”“（划线处）”等解释文字或拉长题干来做标记！必须保持原文字不变，直接在目标字词或句子外包裹 HTML 标签：直线下划线用 <u>目标内容</u>，波浪线用 <u class="wave">目标句子</u>，加点着重号用 <span class="dot">目标字</span>；填空/选词横线统一使用 6 个下划线 ______（禁止用短横线或单个＿），多词/成语选项之间必须用两个空格隔开（例如“方兴未艾  趋之若鹜  从容不迫  沧海桑田”），严禁连写。\n只返回纯 JSON（不要 markdown 代码块）：\n{"hasError":true或false,"reply":"先给出核查判断与依据，简洁清晰","action":"none"或"edit"或"delete","fixed":{"q":"修改后题干","o":["选项0","选项1",...],"a":正确下标或数组,"e":"修改后一句核心解析"}}。\n【关键】即使用户只是要求补加/调整下划线、波浪线或着重号（哪怕原答案和解析本身无误），也属于排版修改，必须返回 hasError:true、action:"edit" 并在 fixed.q（或 fixed.o）里给出加好 HTML 标签的完整原文（其余未改字段保持原样），这样界面才会弹出“应用修改”按钮！严禁嘴上说“已加线”却返回 action:"none" 或 fixed:null。只有既无内容错误又无需任何排版/文字改动时，才返回 hasError:false、action:"none"、fixed:null。\n\n当前题目(${cur.i}, 类型:${cur.t})：\n题干：${cur.q}\n选项(下标从0开始)：\n${optLines}\n当前答案下标：${JSON.stringify(cur.a)}\n当前解析：${cur.e || "无"}`},
+          {role:"system", content:sysPrompt},
           ..._reportLogs.slice(-6)
         ]
       })
@@ -4721,7 +4927,16 @@ async function sendReportChat(preset){
         const m = raw.match(/\{[\s\S]*\}/);
         if(m) try{ parsed = JSON.parse(m[0]); }catch(__){}
       }
-      if(parsed && typeof parsed.reply === "string"){
+      if(doBlind && parsed && parsed.blindAnswer !== undefined){
+        _reportBlindDone = true;
+        const aiArr = normAnsArr(parsed.blindAnswer);
+        const keyArr = normAnsArr(cur.a);
+        const same = aiArr.length === keyArr.length && aiArr.every((v, i) => v === keyArr[i]);
+        const head = same
+          ? `✅ 盲审与题库一致（${ansLabelFromIdx(aiArr, cur.o)}）`
+          : `⚠️ 盲审分歧：AI 独立判断为「${ansLabelFromIdx(aiArr, cur.o)}」，题库标注为「${ansLabelFromIdx(keyArr, cur.o)}」。（若属口径争议，可点右上角“标争议”跳过强复习；继续追问可让 AI 给出修改方案。）`;
+        _reportLogs.push({role:"assistant", content: head + "\n\n" + (parsed.reply || "")});
+      }else if(parsed && typeof parsed.reply === "string"){
         _reportLogs.push({role:"assistant", content:parsed.reply});
         _reportProposal = parsed;
       }else{
