@@ -2257,7 +2257,7 @@ function renderHome(){
     <button class="btn big" onclick="${reachedGoal ? 'addExtraGroup()' : 'startHomeGroup()'}">${btnText}</button>
 
     <div class="home-sub-actions">
-      <button class="btn gold" style="font-size:13.5px;padding:9px 8px" onclick="aiGenerateWeakQuiz('auto','自适应',10)">薄弱项专练</button>
+      <button class="btn gold" style="font-size:13.5px;padding:9px 8px" onclick="aiGenerateWeakQuiz('auto','自适应',10)" ${aiGenLoading ? "disabled" : ""}>${aiGenLoading ? "正在组卷…" : "薄弱项专练"}</button>
       <button class="btn ghost" style="font-size:13.5px;padding:9px 8px" onclick="openMockModal()">模拟考试</button>
     </div>
     <div class="home-sub">已练 ${doneN} 道 · 重点待清 ${stars} · 已掌握 ${mastered}${dueN > 0 ? " · 待复习 " + dueN + " 道" : ""}</div>
@@ -4875,7 +4875,88 @@ async function runAiDiagnosis(){
   }, 300);
 }
 
+async function runLiveAiWeakQuiz(chosenTopics, targetLv, count){
+  if(aiGenLoading) return;
+  if(!hasAiApi()){
+    uiToast("尚未配置自定义 AI 接口，请先在「数据」页填写", "warn");
+    return;
+  }
+  aiGenLoading = true;
+  if(view === "analysis" || view === "home" || view === "summary") render();
+  uiToast(`正在让 AI 为「${chosenTopics[0]}」智能出题（请稍候）…`, "ok");
+  try{
+    const c = aiCfg();
+    const base = c.baseUrl.trim().replace(/\/+$/, "");
+    const _ctrl = new AbortController();
+    const _tm = setTimeout(() => _ctrl.abort(), 25000);
+    let res;
+    try{
+      res = await fetch(base + "/chat/completions", {
+        signal: _ctrl.signal,
+        method: "POST",
+        headers: {"Content-Type":"application/json", "Authorization":"Bearer " + c.apiKey.trim()},
+        body: JSON.stringify({
+          model: c.model || "gpt-4o-mini",
+          temperature: 0.7,
+          messages: [
+            {role:"system", content:`你是深圳教师招聘考试（教综+语文学科）命题专家。请针对考点【${chosenTopics.join("、")}】、难度【${targetLv}】生成 ${count} 道高质量单选题。返回纯JSON数组（无markdown标记），每项字段：part("教综"或"学科"), k(所属考点名), q(题干), o(4个选项数组), a(0-3整数), lv(1基础/2中档/3拔高), e(精炼准确的扣题解析), optExps(长度为4的数组，逐一写明第1~4个选项为什么对或为什么错), trap(30字以内易混点点拨)。`},
+            {role:"user", content:"请出题并确保答案唯一、选项有区分度、每个选项的排除原因都讲解清楚。"}
+          ]
+        })
+      });
+    } finally { clearTimeout(_tm); }
+    if(!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const raw = (data.choices?.[0]?.message?.content || "").replace(/```json|```/gi, "").trim();
+    const arr = JSON.parse(raw);
+    if(Array.isArray(arr) && arr.length > 0){
+      const valid = arr.filter(x => x && x.q && Array.isArray(x.o) && x.o.length >= 2);
+      if(valid.length > 0){
+        const baseIdx = (db.aiBank || []).length;
+        db.optExps = db.optExps || {};
+        const newQs = valid.map((x, idx) => {
+          const id = (x.part === "教综" ? "JAI" : "AI") + String(baseIdx + idx + 101);
+          if(Array.isArray(x.optExps) && x.optExps.length >= 2){
+            const mapped = {};
+            x.optExps.slice(0, 4).forEach((txt, oi) => { mapped[oi] = String(txt || "").trim(); });
+            db.optExps[id] = { options: mapped, trap: String(x.trap || "").trim() };
+          }
+          return {
+            i: id,
+            set: "ai",
+            c: x.part === "教综" ? "教" : "语",
+            k: x.k || chosenTopics[0],
+            t: "single",
+            lv: Number(x.lv) || 2,
+            q: String(x.q).replace(/^【AI\s*实时命题】/, ""),
+            o: x.o.slice(0, 4),
+            a: Number(x.a) || 0,
+            e: x.e || ""
+          };
+        });
+        db.aiBank = (db.aiBank || []).concat(newQs);
+        syncAiBank();
+        save();
+        aiGenLoading = false;
+        launchCustomSession(newQs.map(x => x.i));
+        uiToast(`AI 已生成 ${newQs.length} 道专练新题，开始练习`, "ok");
+        return;
+      }
+    }
+    throw new Error("empty");
+  }catch(e){
+    aiGenLoading = false;
+    if(view === "analysis" || view === "home" || view === "summary") render();
+    uiToast("AI 出题失败或超时，请稍后重试", "warn");
+  }
+}
+
 async function aiGenerateWeakQuiz(topicArg, lvArg, countArg){
+  if(aiGenLoading) return;
+  if(typeof _extraLoaded !== "undefined" && !_extraLoaded){
+    withExtraBanks(() => aiGenerateWeakQuiz(topicArg, lvArg, countArg));
+    return;
+  }
   const targetTopic = topicArg || aiTargetTopic || "auto";
   const targetLv = lvArg || aiTargetLv || "自适应";
   const count = Number(countArg || aiTargetCount || 10);
@@ -4883,119 +4964,56 @@ async function aiGenerateWeakQuiz(topicArg, lvArg, countArg){
   const allStats = kStats();
   let chosenTopics = [];
   if(targetTopic === "auto"){
-    chosenTopics = allStats.filter(s => s.acc < 85 || s.score >= 15).slice(0, 3).map(s => s.k);
+    chosenTopics = allStats.filter(s => s.acc < 85 || s.score >= 15)
+      .sort((a,b) => a.acc - b.acc || b.wrongTotal - a.wrongTotal)
+      .slice(0, 3).map(s => s.k);
     if(!chosenTopics.length){
-      chosenTopics = ["教育学·概述与概念", "字音·多音字", "词语·成语误用"];
+      chosenTopics = allStats.slice(0, 3).map(s => s.k);
     }
   } else {
     chosenTopics = [targetTopic];
   }
 
-  aiGenLoading = true;
-  if(view === "analysis") render();
-
-  // 若配置了自定义大模型，实时生成全新题目
-  if(hasAiApi()){
-    try{
-      const c = aiCfg();
-      const base = c.baseUrl.trim().replace(/\/+$/, "");
-      const res = await fetch(base + "/chat/completions", {
-        method: "POST",
-        headers: {"Content-Type":"application/json", "Authorization":"Bearer " + c.apiKey.trim()},
-        body: JSON.stringify({
-          model: c.model || "gpt-4o-mini",
-          temperature: 0.7,
-          messages: [
-            {role:"system", content:`你是深圳教师招聘考试（教综+语文学科）命题专家。请针对考点【${chosenTopics.join("、")}】、难度【${targetLv}】生成 ${count} 道高质量单选题。语文学科命题请严格参考《百题大过关》高区分度真题出题方式：1）词语辨析：置入真实语段语境，重点考查近义实词/虚词的词义轻重、适用对象、搭配习惯或同词多义句法功能；2）成语熟语：采用语段多空选填或六句正误组合，聚焦望文生义、对象误用、褒贬失当、谦敬错位与语义重复；3）病句修改：基于语段画线句设四选一修改题，聚焦成分残缺/赘余、搭配不当、句式杂糅、语序不当、两面对一面；4）衔接补写：考查语段排序或逻辑补写，注重主语一致与前后照应；5）修辞标点音形：结合语段或四组对比辨析借代与借喻、引号与点号位置、多音字与形近错别字。解析规范：1）必须紧扣题干与选项，准确说明正确项的依据，并逐一写明其余3个干扰项各自为什么不选；2）严禁任何客套话、空话、与本题无关的整章背景堆砌或“正确答案是……”的冗余重复；3）语言精炼直接。返回纯JSON数组（无markdown标记），每项字段：part("教综"或"学科"), k(所属考点名), q(题干), o(4个选项数组), a(0-3整数), lv(1基础/2中档/3拔高), e(精炼准确的扣题解析), optExps(长度为4的数组，逐一写明第1~4个选项为什么对或为什么错), trap(30字以内易混点点拨)。`},
-            {role:"user", content:"请出题并确保答案唯一、选项有区分度、每个选项的排除原因都讲解清楚。"}
-          ]
-        })
-      });
-      if(!res.ok) throw new Error("HTTP " + res.status);
-      const data = await res.json();
-      const raw = (data.choices?.[0]?.message?.content || "").replace(/```json|```/gi, "").trim();
-      const arr = JSON.parse(raw);
-      if(Array.isArray(arr) && arr.length > 0){
-        const valid = arr.filter(x => x && x.q && Array.isArray(x.o) && x.o.length >= 2);
-        if(valid.length > 0){
-          const baseIdx = (db.aiBank || []).length;
-          db.optExps = db.optExps || {};
-          const newQs = valid.map((x, idx) => {
-            const id = (x.part === "教综" ? "JAI" : "AI") + String(baseIdx + idx + 101);
-            if(Array.isArray(x.optExps) && x.optExps.length >= 2){
-              const mapped = {};
-              x.optExps.slice(0, 4).forEach((txt, oi) => { mapped[oi] = String(txt || "").trim(); });
-              db.optExps[id] = { options: mapped, trap: String(x.trap || "").trim() };
-            }
-            return {
-              i: id,
-              set: "ai",
-              c: x.part === "教综" ? "教综" : "语",
-              k: x.k || chosenTopics[0],
-              t: "single",
-              lv: Number(x.lv) || 2,
-              q: String(x.q).replace(/^【AI\s*实时命题】/, ""),
-              o: x.o.slice(0, 4),
-              a: Number(x.a) || 0,
-              e: x.e || ""
-            };
-          });
-          db.aiBank = (db.aiBank || []).concat(newQs);
-          syncAiBank();
-          save();
-          aiGenLoading = false;
-          launchCustomSession(newQs.map(x => x.i));
-          uiToast(`已生成 ${newQs.length} 道专练新题，开始练习`, "ok");
-          return;
-        }
-      }
-    }catch(e){
-      uiToast("自定义大模型出题失败，已切换内置 AI 变式引擎");
-    }
+  // 1. 默认严格只从现有题库抓取匹配题目（不自动调 AI）
+  const lvNum = targetLv === "基础" ? 1 : targetLv === "中档" ? 2 : targetLv === "拔高" ? 3 : null;
+  let pool = ALLQ.filter(q => chosenTopics.includes(kName(q)) && !isMastered(q.i));
+  // 若该考点全部已掌握，也允许回看已掌握题目，避免无故弹 AI
+  if(!pool.length){
+    pool = ALLQ.filter(q => chosenTopics.includes(kName(q)));
+  }
+  if(lvNum){
+    const lvFiltered = pool.filter(q => lvOf(q) === lvNum);
+    if(lvFiltered.length > 0) pool = lvFiltered;
+    else pool = []; // 指定难度下无匹配题时询问用户是否 AI 出题
   }
 
-  // 内置 AI 变式引擎：注入对应 AI_EXTRA 变式题 + 锁定薄弱考点错题/未练题
-  setTimeout(() => {
-    const newAdded = [];
-    AI_EXTRA.forEach(q => {
-      if(chosenTopics.includes(q.k) || targetTopic === "auto"){
-        if(!QMAP[q.i]){
-          db.aiBank = db.aiBank || [];
-          db.aiBank.push(q);
-          ALLQ.push(q);
-          QMAP[q.i] = q;
-          newAdded.push(q);
-        }
-      }
-    });
-    save();
+  if(!pool.length){
+    const topicLabel = chosenTopics.length ? chosenTopics.join("、") : "该薄弱考点";
+    const lvLabel = lvNum ? `（${targetLv}难度）` : "";
+    const msg = `现有题库里暂无「${topicLabel}」${lvLabel}的匹配题目，是否让 AI 智能出题？`;
+    if(typeof uiConfirm === "function"){
+      uiConfirm("题库暂无匹配题目", msg, () => runLiveAiWeakQuiz(chosenTopics.length ? chosenTopics : ["综合薄弱考点"], targetLv, count));
+    } else if(window.confirm(msg)){
+      runLiveAiWeakQuiz(chosenTopics.length ? chosenTopics : ["综合薄弱考点"], targetLv, count);
+    }
+    return;
+  }
 
-    const lvNum = targetLv === "基础" ? 1 : targetLv === "中档" ? 2 : targetLv === "拔高" ? 3 : null;
-    let pool = ALLQ.filter(q => chosenTopics.includes(kName(q)));
-    if(lvNum){
-      const lvFiltered = pool.filter(q => lvOf(q) === lvNum);
-      if(lvFiltered.length >= 3) pool = lvFiltered;
-    }
-    // 优先排：AI 变式题 + 错过的题 + 还没做过的题
-    pool.sort((a, b) => {
-      const ra = db.records[a.i], rb = db.records[b.i];
-      const aiA = (a.i.startsWith("AI") || a.i.startsWith("JAI")) ? 1 : 0;
-      const aiB = (b.i.startsWith("AI") || b.i.startsWith("JAI")) ? 1 : 0;
-      const wa = ra ? ra.wrong : 0.5;
-      const wb = rb ? rb.wrong : 0.5;
-      return (aiB - aiA) || (wb - wa);
-    });
-    const pickedIds = pool.slice(0, count).map(q => q.i);
-    if(!pickedIds.length){
-      aiGenLoading = false;
-      uiToast("该考点暂无更多题目，已为你开启常规一组");
-      startGroup();
-      return;
-    }
-    aiGenLoading = false;
-    launchCustomSession(pickedIds);
-    uiToast(`AI 已针对【${chosenTopics[0]}】组卷 ${pickedIds.length} 题！`, "ok");
-  }, 250);
+  // 2. 排序：错题优先 → 未刷题优先 → 已刷复习题
+  pool.sort((a, b) => {
+    const ra = db.records[a.i], rb = db.records[b.i];
+    const wa = ra ? (ra.wrong || 0) : 0;
+    const wb = rb ? (rb.wrong || 0) : 0;
+    if(wb !== wa) return wb - wa;
+    const sa = ra ? 1 : 0;
+    const sb = rb ? 1 : 0;
+    return sa - sb; // 未刷(0)排在前面
+  });
+
+  const pickedIds = pool.slice(0, count).map(q => q.i);
+  launchCustomSession(pickedIds);
+  const label = chosenTopics.length === 1 ? chosenTopics[0] : `${chosenTopics[0]}等薄弱点`;
+  uiToast(`已从现有题库抽取 ${pickedIds.length} 道「${label}」专练`, "ok");
 }
 
 function launchCustomSession(ids){
